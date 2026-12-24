@@ -127,9 +127,50 @@ You can test the full UI immediately in **Testnet Sandbox** mode, or execute **r
 
 The Web Terminal, CLI (`lexeme`), and Python SDK (`from lexeme import Router`) all share the same local SQLite database and local coldkeys in `~/.bittensor/wallets/`. Any `--live` job or watcher created from the CLI or SDK is automatically picked up by the background daemon (`lexeme serve`) and appears live in the browser UI.
 
-> **Windows (Git Bash) note:** Prefix `lexeme` commands with `./.venv312/Scripts/lexeme.exe` from the `backend/` folder (or activate `.venv312/Scripts/activate` first).
+### 1. Install the CLI & Python SDK
 
-### Wallet Management (CLI)
+From the repository root (`lexeme/`):
+
+**macOS / Linux:**
+```bash
+python3 -m venv backend/.venv
+source backend/.venv/bin/activate
+pip install -e ./backend substrate-interface
+
+# Verify the installation
+lexeme --help
+```
+
+**Windows (Git Bash):**
+```bash
+py -3.12 -m venv backend/.venv312
+source backend/.venv312/Scripts/activate
+pip install -e ./backend substrate-interface
+
+# Verify the installation
+lexeme --help
+```
+
+**Windows (PowerShell):**
+```powershell
+py -3.12 -m venv backend\.venv312
+.\backend\.venv312\Scripts\Activate.ps1
+pip install -e .\backend substrate-interface
+
+# Verify the installation
+lexeme --help
+```
+
+Once your virtual environment is activated, both the `lexeme` CLI command and `from lexeme import Router` are available directly in your shell.
+
+### 2. Start the Execution Daemon (Required for `--live` Orders)
+In one terminal (with the venv activated), start the local daemon so live TWAP slices, limit watchers, and rebalances execute automatically:
+```bash
+lexeme serve
+```
+*(Read-only commands like `lexeme pools`, `lexeme quote`, and `--dry-run` work even without `lexeme serve` running.)*
+
+### 3. Wallet Setup & Selection (CLI)
 ```bash
 # Create a new local SR25519 coldkey (or pass --mnemonic "..." to import one)
 lexeme wallet create --name main
@@ -142,7 +183,7 @@ lexeme wallet use main
 lexeme wallet use sandbox
 ```
 
-### Pools, Quotes & Execution (CLI)
+### 4. Pools, Quotes & Execution (CLI)
 ```bash
 # Inspect live Finney or Testnet pools and TWAP savings
 lexeme pools --network testnet --size 50
@@ -163,12 +204,11 @@ lexeme rebalance --targets "1:50,64:50" --max-slippage 0.5 --network testnet --d
 
 # Inspect all recent jobs and slice progress
 lexeme jobs
-
-# Start the local FastAPI server + background execution daemon
-lexeme serve
 ```
 
-### Python SDK
+### 5. Python SDK
+With the same virtual environment activated (from Step 1), save a script (for example, `trade.py`) and run `python trade.py`:
+
 ```python
 from lexeme import Router
 
