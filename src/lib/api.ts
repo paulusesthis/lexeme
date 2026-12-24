@@ -1,0 +1,112 @@
+import type { Job, NetworkId, Subnet, TargetWeight, Watcher, WatcherKind } from '../data/mockData'
+
+export type NetworkStatusResponse = {
+  network: NetworkId
+  endpoint: string
+  connected: boolean
+  currentBlock: number
+  sdkAvailable: boolean
+  mode: 'Dry-Run' | 'Live'
+}
+
+export type LocalWalletInfo = {
+  name: string
+  address: string
+  fullAddress: string
+  path: string
+}
+
+export type WalletResponse = {
+  mode: 'sandbox' | 'local'
+  walletName: string
+  address: string
+  fullAddress: string
+  freeTao: number
+  stakedTao: number
+  custody: string
+  stakedByNetuid: Record<number, number>
+  walletReady: boolean
+  network: NetworkId
+  availableLocalWallets: LocalWalletInfo[]
+}
+
+export type PoolStatsResponse = {
+  totalStakedTao: number
+  activeJobs: number
+  slippageSaved30dTao: number
+  activeSubnets: number
+  currentBlock: number
+  network: NetworkId
+  connected: boolean
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(path, {
+    headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
+    ...init,
+  })
+  if (!res.ok) {
+    throw new Error(`API ${res.status}: ${await res.text()}`)
+  }
+  return res.json() as Promise<T>
+}
+
+export const api = {
+  getHealth: (network: NetworkId) => request<NetworkStatusResponse>(`/api/health?network=${network}`),
+  getStats: (network: NetworkId) => request<PoolStatsResponse>(`/api/stats?network=${network}`),
+  getSubnets: (network: NetworkId) => request<Subnet[]>(`/api/subnets?network=${network}`),
+  getWallet: (network: NetworkId) => request<WalletResponse>(`/api/wallet?network=${network}`),
+  selectWallet: (body: { mode: 'sandbox' | 'local'; walletName?: string }, network: NetworkId) =>
+    request<WalletResponse>(`/api/wallet/select?network=${network}`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  resetSandbox: (seedPortfolio: boolean, network: NetworkId) =>
+    request<WalletResponse>(`/api/wallet/sandbox/reset?seedPortfolio=${seedPortfolio}&network=${network}`, {
+      method: 'POST',
+    }),
+  topupSandbox: (amount: number, network: NetworkId) =>
+    request<WalletResponse>(`/api/wallet/sandbox/topup?amount=${amount}&network=${network}`, {
+      method: 'POST',
+    }),
+  getJobs: (network: NetworkId) => request<Job[]>(`/api/jobs?network=${network}`),
+  getWatchers: (network: NetworkId) => request<Watcher[]>(`/api/watchers?network=${network}`),
+
+  submitTwap: (body: {
+    network: NetworkId
+    direction: 'stake' | 'unstake'
+    netuid: number
+    amountTao: number
+    maxSlippagePct: number
+    intervalBlocks: number
+    autoPause: boolean
+    dryRun: boolean
+  }) => request<Job>('/api/twap', { method: 'POST', body: JSON.stringify(body) }),
+
+  pauseJob: (id: string) => request<Job>(`/api/jobs/${id}/pause`, { method: 'POST' }),
+  resumeJob: (id: string) => request<Job>(`/api/jobs/${id}/resume`, { method: 'POST' }),
+  abortJob: (id: string) => request<Job>(`/api/jobs/${id}/abort`, { method: 'POST' }),
+
+  createWatcher: (body: {
+    network: NetworkId
+    kind: WatcherKind
+    netuid: number
+    targetPrice: number
+    amountTao: number
+    maxSlippagePct: number
+    executionMode?: 'twap' | 'instant'
+    dryRun: boolean
+  }) => request<Watcher>('/api/watchers', { method: 'POST', body: JSON.stringify(body) }),
+
+  pauseWatcher: (id: string) => request<Watcher>(`/api/watchers/${id}/pause`, { method: 'POST' }),
+  resumeWatcher: (id: string) => request<Watcher>(`/api/watchers/${id}/resume`, { method: 'POST' }),
+  deleteWatcher: (id: string) => request<{ deleted: boolean }>(`/api/watchers/${id}`, { method: 'DELETE' }),
+
+  submitRebalance: (body: {
+    network: NetworkId
+    targets: TargetWeight[]
+    maxSlippagePct: number
+    intervalBlocks: number
+    dryRun: boolean
+  }) => request<Job>('/api/rebalance', { method: 'POST', body: JSON.stringify(body) }),
+}

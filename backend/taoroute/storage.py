@@ -1,0 +1,341 @@
+from __future__ import annotations
+
+import json
+import sqlite3
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Optional
+
+from .config import DB_PATH
+from .models import Job, JobSlice, JobStatus, Watcher, WatcherStatus
+
+
+def utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+class Storage:
+    """SQLite persistence for TWAP/Rebalance jobs, slice logs, and limit watchers."""
+
+    def __init__(self, db_path: Path = DB_PATH) -> None:
+        self.db_path = db_path
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._init_schema()
+
+    def _connect(self) -> sqlite3.Connection:
+        conn = sqlite3.connect(self.db_path)
+        conn.row_factory = sqlite3.Row
+        return conn
+
+    def _init_schema(self) -> None:
+        with self._connect() as conn:
+            conn.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS jobs (
+                    id TEXT PRIMARY KEY,
+                    type TEXT NOT NULL,
+                    action TEXT NOT NULL,
+                    netuids_json TEXT NOT NULL,
+                    network TEXT NOT NULL,
+                    wallet_key TEXT NOT NULL DEFAULT 'sandbox',
+                    status TEXT NOT NULL,
+                    amount_tao REAL NOT NULL,
+                    total_slices INTEGER NOT NULL,
+                    interval_blocks INTEGER NOT NULL,
+                    max_slippage_pct REAL NOT NULL,
+                    auto_pause INTEGER NOT NULL DEFAULT 1,
+                    dry_run INTEGER NOT NULL DEFAULT 1,
+                    pause_reason TEXT,
+                    plan_json TEXT,
+                    created_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS job_slices (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    job_id TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+                    slice_num INTEGER NOT NULL,
+                    block INTEGER NOT NULL,
+                    amount_tao REAL NOT NULL,
+                    fill_price REAL NOT NULL,
+                    slippage_pct REAL NOT NULL,
+                    tx_hash TEXT,
+                    from_netuid INTEGER,
+                    to_netuid INTEGER
+                );
+
+                CREATE TABLE IF NOT EXISTS watchers (
+                    id TEXT PRIMARY KEY,
+                    network TEXT NOT NULL,
+                    wallet_key TEXT NOT NULL DEFAULT 'sandbox',
+                    kind TEXT NOT NULL,
+                    netuid INTEGER NOT NULL,
+                    target_price REAL NOT NULL,
+                    amount_tao REAL NOT NULL,
+                    max_slippage_pct REAL NOT NULL,
+                    execution_mode TEXT NOT NULL DEFAULT 'twap',
+                    status TEXT NOT NULL,
+                    dry_run INTEGER NOT NULL DEFAULT 1,
+                    created_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS kv_state (
+                    key TEXT PRIMARY KEY,
+                    value_json TEXT NOT NULL
+                );
+                """
+            )
+            job_cols = {r["name"] for r in conn.execute("PRAGMA table_info(jobs)").fetchall()}
+            if "wallet_key" not in job_cols:
+                conn.execute("ALTER TABLE jobs ADD COLUMN wallet_key TEXT NOT NULL DEFAULT 'sandbox'")
+
+            cols = {r["name"] for r in conn.execute("PRAGMA table_info(watchers)").fetchall()}
+            if "execution_mode" not in cols:
+                conn.execute("ALTER TABLE watchers ADD COLUMN execution_mode TEXT NOT NULL DEFAULT 'twap'")
+            if "wallet_key" not in cols:
+                conn.execute("ALTER TABLE watchers ADD COLUMN wallet_key TEXT NOT NULL DEFAULT 'sandbox'")
+
+    def clear_all(self, wallet_key: Optional[str] = None) -> None:
+        with self._connect() as conn:
+            if wallet_key:
+                conn.execute("DELETE FROM job_slices WHERE job_id IN (SELECT id FROM jobs WHERE wallet_key = ?)", (wallet_key,))
+                conn.execute("DELETE FROM jobs WHERE wallet_key = ?", (wallet_key,))
+                conn.execute("DELETE FROM watchers WHERE wallet_key = ?", (wallet_key,))
+            else:
+                conn.execute("DELETE FROM job_slices")
+                conn.execute("DELETE FROM jobs")
+                conn.execute("DELETE FROM watchers")
+
+    def get_state(self, key: str) -> Optional[dict]:
+        with self._connect() as conn:
+            row = conn.execute("SELECT value_json FROM kv_state WHERE key = ?", (key,)).fetchone()
+            return json.loads(row["value_json"]) if row else None
+
+    def set_state(self, key: str, value: dict) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                "INSERT INTO kv_state (key, value_json) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json",
+                (key, json.dumps(value)),
+            )
+
+    # ---------- Jobs ----------
+
+    def next_job_id(self) -> str:
+        with self._connect() as conn:
+            row = conn.execute("SELECT COUNT(*) AS c FROM jobs").fetchone()
+            return f"J-{2050 + int(row['c'])}"
+
+    def create_job(self, job: Job, plan_meta: Optional[dict] = None, wallet_key: str = "sandbox") -> Job:
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO jobs (
+                    id, type, action, netuids_json, network, wallet_key, status,
+                    amount_tao, total_slices, interval_blocks, max_slippage_pct,
+                    auto_pause, dry_run, pause_reason, plan_json, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    job.id,
+                    job.type,
+                    job.action,
+                    json.dumps(job.netuids),
+                    job.network,
+                    wallet_key,
+                    job.status,
+                    job.amountTao,
+                    job.totalSlices,
+                    job.intervalBlocks,
+                    job.maxSlippagePct,
+                    1 if job.autoPause else 0,
+                    1 if job.dryRun else 0,
+                    job.pauseReason,
+                    json.dumps(plan_meta) if plan_meta else None,
+                    job.createdAt,
+                ),
+            )
+            for s in job.log:
+                self._insert_slice(conn, job.id, s)
+        return job
+
+    @staticmethod
+    def _insert_slice(conn: sqlite3.Connection, job_id: str, s: JobSlice) -> None:
+        conn.execute(
+            """
+            INSERT INTO job_slices (
+                job_id, slice_num, block, amount_tao, fill_price, slippage_pct, tx_hash, from_netuid, to_netuid
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                job_id,
+                s.slice,
+                s.block,
+                s.amountTao,
+                s.fillPrice,
+                s.slippagePct,
+                s.hash,
+                s.fromNetuid,
+                s.toNetuid,
+            ),
+        )
+
+    def append_slice(self, job_id: str, s: JobSlice) -> None:
+        with self._connect() as conn:
+            self._insert_slice(conn, job_id, s)
+
+    def update_job_status(self, job_id: str, status: JobStatus, pause_reason: Optional[str] = None) -> Optional[Job]:
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE jobs SET status = ?, pause_reason = ? WHERE id = ?",
+                (status, pause_reason, job_id),
+            )
+        return self.get_job(job_id)
+
+    def get_job_plan_meta(self, job_id: str) -> Optional[dict]:
+        with self._connect() as conn:
+            row = conn.execute("SELECT plan_json FROM jobs WHERE id = ?", (job_id,)).fetchone()
+            if row and row["plan_json"]:
+                return json.loads(row["plan_json"])
+        return None
+
+    def get_job(self, job_id: str) -> Optional[Job]:
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()
+            if not row:
+                return None
+            return self._row_to_job(conn, row)
+
+    def list_jobs(
+        self,
+        status: Optional[str] = None,
+        network: Optional[str] = None,
+        wallet_key: Optional[str] = None,
+    ) -> list[Job]:
+        clauses: list[str] = []
+        params: list[object] = []
+        if status and status != "all":
+            clauses.append("status = ?")
+            params.append(status)
+        if network:
+            clauses.append("network = ?")
+            params.append(network)
+        if wallet_key:
+            clauses.append("wallet_key = ?")
+            params.append(wallet_key)
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        with self._connect() as conn:
+            rows = conn.execute(f"SELECT * FROM jobs {where} ORDER BY created_at DESC", params).fetchall()
+            return [self._row_to_job(conn, r) for r in rows]
+
+    @staticmethod
+    def _row_to_job(conn: sqlite3.Connection, row: sqlite3.Row) -> Job:
+        slice_rows = conn.execute(
+            "SELECT * FROM job_slices WHERE job_id = ? ORDER BY slice_num ASC", (row["id"],)
+        ).fetchall()
+        slices = [
+            JobSlice(
+                slice=sr["slice_num"],
+                block=sr["block"],
+                amountTao=sr["amount_tao"],
+                fillPrice=sr["fill_price"],
+                slippagePct=sr["slippage_pct"],
+                hash=sr["tx_hash"],
+                fromNetuid=sr["from_netuid"],
+                toNetuid=sr["to_netuid"],
+            )
+            for sr in slice_rows
+        ]
+        return Job(
+            id=row["id"],
+            type=row["type"],
+            action=row["action"],
+            netuids=json.loads(row["netuids_json"]),
+            network=row["network"],
+            status=row["status"],
+            amountTao=row["amount_tao"],
+            totalSlices=row["total_slices"],
+            intervalBlocks=row["interval_blocks"],
+            maxSlippagePct=row["max_slippage_pct"],
+            autoPause=bool(row["auto_pause"]),
+            dryRun=bool(row["dry_run"]),
+            pauseReason=row["pause_reason"],
+            createdAt=row["created_at"],
+            log=slices,
+        )
+
+    # ---------- Watchers ----------
+
+    def next_watcher_id(self) -> str:
+        with self._connect() as conn:
+            row = conn.execute("SELECT COUNT(*) AS c FROM watchers").fetchone()
+            return f"W-{120 + int(row['c'])}"
+
+    def create_watcher(self, watcher: Watcher, wallet_key: str = "sandbox") -> Watcher:
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO watchers (
+                    id, network, wallet_key, kind, netuid, target_price, amount_tao,
+                    max_slippage_pct, execution_mode, status, dry_run, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    watcher.id,
+                    watcher.network,
+                    wallet_key,
+                    watcher.kind,
+                    watcher.netuid,
+                    watcher.targetPrice,
+                    watcher.amountTao,
+                    watcher.maxSlippagePct,
+                    watcher.executionMode,
+                    watcher.status,
+                    1 if watcher.dryRun else 0,
+                    watcher.createdAt,
+                ),
+            )
+        return watcher
+
+    def list_watchers(
+        self,
+        network: Optional[str] = None,
+        wallet_key: Optional[str] = None,
+    ) -> list[Watcher]:
+        clauses: list[str] = []
+        params: list[object] = []
+        if network:
+            clauses.append("network = ?")
+            params.append(network)
+        if wallet_key:
+            clauses.append("wallet_key = ?")
+            params.append(wallet_key)
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        with self._connect() as conn:
+            rows = conn.execute(f"SELECT * FROM watchers {where} ORDER BY created_at DESC", params).fetchall()
+            return [self._row_to_watcher(r) for r in rows]
+
+    def update_watcher_status(self, watcher_id: str, status: WatcherStatus) -> Optional[Watcher]:
+        with self._connect() as conn:
+            conn.execute("UPDATE watchers SET status = ? WHERE id = ?", (status, watcher_id))
+            row = conn.execute("SELECT * FROM watchers WHERE id = ?", (watcher_id,)).fetchone()
+            return self._row_to_watcher(row) if row else None
+
+    def delete_watcher(self, watcher_id: str) -> bool:
+        with self._connect() as conn:
+            cur = conn.execute("DELETE FROM watchers WHERE id = ?", (watcher_id,))
+            return cur.rowcount > 0
+
+    @staticmethod
+    def _row_to_watcher(row: sqlite3.Row) -> Watcher:
+        return Watcher(
+            id=row["id"],
+            network=row["network"],
+            kind=row["kind"],
+            netuid=row["netuid"],
+            targetPrice=row["target_price"],
+            amountTao=row["amount_tao"],
+            maxSlippagePct=row["max_slippage_pct"],
+            executionMode=row["execution_mode"] if "execution_mode" in row.keys() else "twap",
+            status=row["status"],
+            dryRun=bool(row["dry_run"]),
+            createdAt=row["created_at"],
+        )

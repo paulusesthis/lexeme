@@ -1,0 +1,27 @@
+# Frontend
+node_modules
+dist
+*.local
+.DS_Store
+
+# Python & Backend
+backend/.venv
+backend/.venv*
+backend/data/
+*.db
+*.db-journal
+*.db-wal
+backend/*.egg-info
+**/__pycache__/
+*.py[cod]
+
+# Secrets, wallets & local env
+.env
+.env.*
+coldkey*
+*.pem
+*.key
+
+# Editor files
+.vscode/
+.idea/

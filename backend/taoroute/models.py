@@ -1,0 +1,186 @@
+from __future__ import annotations
+
+from typing import Literal, Optional
+from pydantic import BaseModel, Field
+
+from .config import NetworkId
+
+WatcherKind = Literal["limit-stake", "take-profit", "stop-loss"]
+WatcherStatus = Literal["watching", "paused", "triggered"]
+ExecutionMode = Literal["twap", "instant"]
+JobType = Literal["TWAP", "Limit", "Rebalance"]
+JobStatus = Literal["running", "paused", "completed", "dry-run", "aborted"]
+TradeDirection = Literal["stake", "unstake"]
+
+
+class SubnetPool(BaseModel):
+    netuid: int
+    name: str
+    alphaPrice: float
+    change24h: float = 0.0
+    liquidityTao: float
+    alphaReserve: float = 0.0
+    rawApy: float = 0.0
+    netApy: float = 0.0
+    emissionPct: float = 0.0
+    source: Literal["live", "fallback"] = "live"
+
+
+class LocalWalletInfo(BaseModel):
+    name: str
+    address: str
+    fullAddress: str
+    path: str
+
+
+class WalletState(BaseModel):
+    mode: Literal["sandbox", "local"] = "sandbox"
+    walletName: str = "sandbox"
+    address: str
+    fullAddress: str
+    freeTao: float
+    stakedTao: float
+    custody: str = "Non-Custodial"
+    stakedByNetuid: dict[int, float] = Field(default_factory=dict)
+    walletReady: bool = False
+    network: NetworkId = "testnet"
+    availableLocalWallets: list[LocalWalletInfo] = Field(default_factory=list)
+
+
+class WalletSelectRequest(BaseModel):
+    mode: Literal["sandbox", "local"]
+    walletName: Optional[str] = None
+
+
+class NetworkStatus(BaseModel):
+    network: NetworkId
+    endpoint: str
+    connected: bool
+    currentBlock: int
+    sdkAvailable: bool
+    mode: Literal["Dry-Run", "Live"]
+
+
+class TradeQuote(BaseModel):
+    netuid: int
+    amountTao: float
+    liquidityTao: float
+    alphaPrice: float
+    slices: int
+    sliceTao: float
+    instantPct: float
+    twapPct: float
+    savedPct: float
+    savedTao: float
+    roundTripSlippagePct: float
+    effectiveNetApy: float
+    breakEvenDays: float
+
+
+class TwapRequest(BaseModel):
+    network: NetworkId = "testnet"
+    direction: TradeDirection = "stake"
+    netuid: int
+    amountTao: float = Field(..., gt=0)
+    maxSlippagePct: float = Field(0.5, gt=0, le=20)
+    slices: Optional[int] = Field(None, ge=1, le=200)
+    intervalBlocks: int = Field(10, ge=1, le=500)
+    autoPause: bool = True
+    dryRun: bool = True
+    hotkeySs58: Optional[str] = None
+
+
+class WatcherCreate(BaseModel):
+    network: NetworkId = "testnet"
+    kind: WatcherKind
+    netuid: int
+    targetPrice: float = Field(..., gt=0)
+    amountTao: float = Field(..., gt=0)
+    maxSlippagePct: float = Field(0.5, gt=0, le=20)
+    executionMode: ExecutionMode = "twap"
+    dryRun: bool = True
+
+
+class Watcher(BaseModel):
+    id: str
+    network: NetworkId = "testnet"
+    kind: WatcherKind
+    netuid: int
+    targetPrice: float
+    amountTao: float
+    maxSlippagePct: float
+    executionMode: ExecutionMode = "twap"
+    status: WatcherStatus = "watching"
+    dryRun: bool = True
+    createdAt: str
+
+
+class TargetWeight(BaseModel):
+    netuid: int
+    pct: float = Field(..., ge=0, le=100)
+
+
+class RebalanceLeg(BaseModel):
+    fromNetuid: int
+    toNetuid: int
+    amountTao: float
+    slices: int
+    estSlippagePct: float
+
+
+class RebalancePlanRequest(BaseModel):
+    network: NetworkId = "testnet"
+    targets: list[TargetWeight]
+    maxSlippagePct: float = Field(0.5, gt=0, le=20)
+    intervalBlocks: int = Field(25, ge=1, le=500)
+
+
+class RebalancePlan(BaseModel):
+    totalStakedTao: float
+    totalMoveTao: float
+    totalSlices: int
+    estSlippageCostTao: float
+    legs: list[RebalanceLeg]
+
+
+class RebalanceExecuteRequest(RebalancePlanRequest):
+    dryRun: bool = True
+
+
+class JobSlice(BaseModel):
+    slice: int
+    block: int
+    amountTao: float
+    fillPrice: float
+    slippagePct: float
+    hash: Optional[str] = None
+    fromNetuid: Optional[int] = None
+    toNetuid: Optional[int] = None
+
+
+class Job(BaseModel):
+    id: str
+    type: JobType
+    action: str
+    netuids: list[int]
+    network: NetworkId
+    status: JobStatus
+    amountTao: float
+    totalSlices: int
+    intervalBlocks: int
+    maxSlippagePct: float
+    autoPause: bool = True
+    dryRun: bool = True
+    pauseReason: Optional[str] = None
+    createdAt: str
+    log: list[JobSlice] = Field(default_factory=list)
+
+
+class PoolStats(BaseModel):
+    totalStakedTao: float
+    activeJobs: int
+    slippageSaved30dTao: float
+    activeSubnets: int
+    currentBlock: int
+    network: NetworkId
+    connected: bool

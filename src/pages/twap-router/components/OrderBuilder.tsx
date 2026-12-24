@@ -1,0 +1,209 @@
+import React from 'react'
+import { ArrowRight } from 'lucide-react'
+
+import { Button } from '../../../components/ui/Button'
+import { Card, CardHeader } from '../../../components/ui/Card'
+import { Field, Input, Select } from '../../../components/ui/Field'
+import { Segmented } from '../../../components/ui/Segmented'
+import { useTaoRoute } from '../../../context/TaoRouteContext'
+import { formatTao } from '../../../lib/format'
+import { twapIntervals, type NetworkId } from '../../../data/mockData'
+import { formatBlockTime } from './schedule'
+import { SlippageSlider } from './SlippageSlider'
+import { Toggle } from './Toggle'
+import type { Order, OrderState } from './types'
+
+type Props = {
+  order: Order
+  amountTao: number
+  /** Free balance when staking, position size when unstaking. */
+  availableTao: number
+  sliceCount: number
+  status: OrderState
+  network: NetworkId
+  onChange: (change: Partial<Order>) => void
+  onDryRun: () => void
+  onStart: () => void
+  onUseTestnet: () => void
+  onViewJobs: () => void
+}
+
+export function OrderBuilder({
+  order,
+  amountTao,
+  availableTao,
+  sliceCount,
+  status,
+  network,
+  onChange,
+  onDryRun,
+  onStart,
+  onUseTestnet,
+  onViewJobs,
+}: Props) {
+  const { subnets } = useTaoRoute()
+  const staking = order.side === 'stake'
+  const tooMuch = amountTao > availableTao
+  const ready = amountTao > 0 && !tooMuch
+  const dryRunOnly = network === 'finney'
+
+  return (
+    <Card className="lg:sticky lg:top-20">
+      <CardHeader title="Order Builder" />
+      <div className="flex flex-col gap-5 p-5">
+        <Segmented
+          label="Order side"
+          fill
+          value={order.side}
+          onChange={(side) => onChange({ side })}
+          options={[
+            { value: 'stake', label: 'Stake' },
+            { value: 'unstake', label: 'Unstake' },
+          ]}
+        />
+
+        <Field label="Subnet" htmlFor="twap-subnet">
+          <Select
+            id="twap-subnet"
+            value={order.netuid}
+            onChange={(event) => onChange({ netuid: Number(event.target.value) })}
+          >
+            {subnets.map((subnet) => (
+              <option key={subnet.netuid} value={subnet.netuid}>
+                SN{subnet.netuid} {subnet.name}
+              </option>
+            ))}
+          </Select>
+        </Field>
+
+        <Field
+          label="Amount"
+          htmlFor="twap-amount"
+          aside={
+            <span className="font-mono text-xs">
+              {formatTao(availableTao)} {staking ? 'free' : 'staked'}
+            </span>
+          }
+        >
+          <Input
+            id="twap-amount"
+            type="number"
+            inputMode="decimal"
+            min={0}
+            step="any"
+            placeholder="0.00"
+            suffix="TAO"
+            value={order.amount}
+            aria-invalid={tooMuch}
+            aria-describedby={tooMuch ? 'twap-amount-error' : undefined}
+            onChange={(event) => onChange({ amount: event.target.value })}
+            className="h-12 font-mono text-lg [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
+          />
+          <div className="grid grid-cols-4 gap-2">
+            {[25, 50, 75, 100].map((share) => (
+              <Button
+                key={share}
+                size="sm"
+                disabled={availableTao === 0}
+                className="px-0 font-mono text-xs"
+                onClick={() => onChange({ amount: String(Number(((availableTao * share) / 100).toFixed(2))) })}
+              >
+                {share === 100 ? 'MAX' : `${share}%`}
+              </Button>
+            ))}
+          </div>
+          {tooMuch && (
+            <p id="twap-amount-error" role="alert" className="text-[13px] text-negative">
+              {availableTao === 0
+                ? staking
+                  ? 'You have no free TAO available to stake.'
+                  : `You have nothing staked in SN${order.netuid}.`
+                : `That is more than the ${formatTao(availableTao)} you have ${staking ? 'free' : 'staked here'}.`}
+            </p>
+          )}
+        </Field>
+
+        <Field
+          label="Max Slippage"
+          htmlFor="twap-slippage"
+          aside={<span className="font-mono text-sm text-ink">{order.maxSlippagePct.toFixed(1)}%</span>}
+        >
+          <SlippageSlider
+            id="twap-slippage"
+            value={order.maxSlippagePct}
+            onChange={(maxSlippagePct) => onChange({ maxSlippagePct })}
+          />
+        </Field>
+
+        <Field label="Block Interval" htmlFor="twap-interval">
+          <Select
+            id="twap-interval"
+            value={order.intervalBlocks}
+            onChange={(event) => onChange({ intervalBlocks: Number(event.target.value) })}
+          >
+            {twapIntervals.map((blocks) => (
+              <option key={blocks} value={blocks}>
+                Every {blocks} blocks (~{formatBlockTime(blocks)})
+              </option>
+            ))}
+          </Select>
+        </Field>
+
+        <Toggle
+          label="Auto-Pause"
+          description={`Hold any slice that would pass ${order.maxSlippagePct.toFixed(1)}%.`}
+          checked={order.autoPause}
+          onChange={(autoPause) => onChange({ autoPause })}
+        />
+      </div>
+
+      <div className="border-t border-line p-5">
+        <div className="grid grid-cols-2 gap-2">
+          <Button className="h-10 px-2" disabled={!ready} onClick={onDryRun}>
+            Dry-Run Preview
+          </Button>
+          <Button
+            variant="primary"
+            className="h-10 px-2"
+            disabled={!ready || dryRunOnly || status === 'started'}
+            onClick={onStart}
+          >
+            {status === 'started' ? 'TWAP Started' : 'Start TWAP'}
+          </Button>
+        </div>
+        <div role="status" className="mt-3 text-[13px] leading-5 text-muted">
+          {status === 'started' ? (
+            <>
+              <span className="text-positive">Slice 1 of {sliceCount} submitted.</span>{' '}
+              <TextButton onClick={onViewJobs}>
+                View in Jobs & Logs <ArrowRight className="size-3.5" aria-hidden="true" />
+              </TextButton>
+            </>
+          ) : status === 'dry-run' ? (
+            <>
+              <span className="text-positive">Dry-run passed.</span> All {sliceCount} slices stay under{' '}
+              {order.maxSlippagePct.toFixed(1)}%. Nothing was signed.
+            </>
+          ) : dryRunOnly ? (
+            <>
+              Finney Mainnet is dry-run only.{' '}
+              <TextButton onClick={onUseTestnet}>Switch to Testnet</TextButton>
+            </>
+          ) : (
+            'Each slice is signed locally with your own key.'
+          )}
+        </div>
+      </div>
+    </Card>
+  )
+}
+
+function TextButton(props: React.ButtonHTMLAttributes<HTMLButtonElement>) {
+  return (
+    <button
+      type="button"
+      className="inline-flex items-center gap-1 whitespace-nowrap text-ink underline decoration-line-strong underline-offset-4 transition-[text-decoration-color] duration-150 ease-out hover:decoration-ink"
+      {...props}
+    />
+  )
+}

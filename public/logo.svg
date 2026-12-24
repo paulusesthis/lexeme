@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="512" height="512" fill="none">
+  <defs>
+    <linearGradient id="lexeme-stem" x1="5" y1="3" x2="18" y2="20" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#93c5fd" />
+      <stop offset="55%" stop-color="#60a5fa" />
+      <stop offset="100%" stop-color="#6366f1" />
+    </linearGradient>
+  </defs>
+  <path d="M4.5 3.5h4.3v11.7l-4.3 4.3V3.5Z" fill="url(#lexeme-stem)" />
+  <path d="M10.2 15.7h9.3V20H5.9l4.3-4.3Z" fill="#ffffff" />
+  <path d="M12.6 3.5h6.9v3.6h-3.3l-3.6-3.6Z" fill="url(#lexeme-stem)" fill-opacity="0.85" />
+</svg>

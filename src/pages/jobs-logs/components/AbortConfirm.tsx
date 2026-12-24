@@ -1,0 +1,43 @@
+import React from 'react'
+
+import { Button } from '../../../components/ui/Button'
+import { formatTao } from '../../../lib/format'
+import type { Job } from '../../../data/mockData'
+
+type Props = { job: Job; remainingTao: number; onCancel: () => void; onConfirm: () => void }
+
+/** Sits under the job it is about, so the row stays in view while deciding. */
+export function AbortConfirm({ job, remainingTao, onCancel, onConfirm }: Props) {
+  const left = job.totalSlices - job.log.length
+  return (
+    <div
+      role="alertdialog"
+      aria-labelledby={`${job.id}-confirm-title`}
+      aria-describedby={`${job.id}-confirm-text`}
+      onKeyDown={(event) => event.key === 'Escape' && onCancel()}
+      className="flex flex-col gap-4 border-t border-line bg-negative-soft px-4 py-4 sm:px-5 md:flex-row md:items-center md:justify-between"
+    >
+      <div className="min-w-0 text-sm">
+        <p id={`${job.id}-confirm-title`} className="font-medium text-ink">
+          Abort {job.id}?
+        </p>
+        <p id={`${job.id}-confirm-text`} className="mt-1 text-ink/75">
+          The remaining {left} slices ({formatTao(remainingTao)}) will not be sent. Filled slices stay on chain. This
+          can’t be undone.
+        </p>
+      </div>
+      <div className="flex gap-2">
+        <Button size="sm" autoFocus className="max-md:flex-1" onClick={onCancel}>
+          Keep job
+        </Button>
+        <Button
+          size="sm"
+          className="bg-negative text-canvas hover:bg-negative/85 max-md:flex-1"
+          onClick={onConfirm}
+        >
+          Abort job
+        </Button>
+      </div>
+    </div>
+  )
+}

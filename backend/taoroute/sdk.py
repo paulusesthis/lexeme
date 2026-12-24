@@ -1,0 +1,131 @@
+from __future__ import annotations
+
+import asyncio
+from typing import Optional
+
+from .config import NetworkId
+from .engine import ExecutionEngine
+from .models import (
+    Job,
+    RebalanceExecuteRequest,
+    RebalancePlan,
+    RebalancePlanRequest,
+    SubnetPool,
+    TargetWeight,
+    TradeDirection,
+    TradeQuote,
+    TwapRequest,
+    Watcher,
+    WatcherCreate,
+    WatcherKind,
+)
+from .storage import Storage
+from .subtensor_client import SubtensorClient
+
+
+class Router:
+    """
+    High-level Python SDK for Lexeme.
+
+    Example:
+        from taoroute import Router
+
+        router = Router(network="finney", dry_run=True)
+        job = router.twap(netuid=1, amount=50, max_slippage=0.5)
+    """
+
+    def __init__(
+        self,
+        wallet: Optional[str] = None,
+        network: NetworkId = "testnet",
+        dry_run: bool = True,
+    ) -> None:
+        self.wallet = wallet
+        self.network: NetworkId = network
+        self.dry_run = dry_run
+        self.storage = Storage()
+        self.client = SubtensorClient(storage=self.storage)
+        if wallet:
+            if wallet.lower() == "sandbox":
+                self.client.select_wallet("sandbox")
+            else:
+                self.client.select_wallet("local", wallet)
+        self.engine = ExecutionEngine(self.client, self.storage)
+
+    @staticmethod
+    def _run(coro):
+        return asyncio.run(coro)
+
+    def pools(self) -> list[SubnetPool]:
+        return self._run(self.client.get_pools(self.network))
+
+    def quote(self, netuid: int, amount: float, max_slippage: float = 0.5, slices: Optional[int] = None) -> TradeQuote:
+        return self._run(self.engine.get_quote(self.network, netuid, amount, max_slippage, slices))
+
+    def twap(
+        self,
+        netuid: int,
+        amount: float,
+        direction: TradeDirection = "stake",
+        max_slippage: float = 0.5,
+        slices: Optional[int] = None,
+        interval_blocks: int = 10,
+        auto_pause: bool = True,
+        dry_run: Optional[bool] = None,
+    ) -> Job:
+        req = TwapRequest(
+            network=self.network,
+            direction=direction,
+            netuid=netuid,
+            amountTao=amount,
+            maxSlippagePct=max_slippage,
+            slices=slices,
+            intervalBlocks=interval_blocks,
+            autoPause=auto_pause,
+            dryRun=self.dry_run if dry_run is None else dry_run,
+        )
+        return self._run(self.engine.submit_twap(req))
+
+    def limit(
+        self,
+        netuid: int,
+        kind: WatcherKind,
+        target_price: float,
+        amount: float,
+        max_slippage: float = 0.5,
+        dry_run: Optional[bool] = None,
+    ) -> Watcher:
+        req = WatcherCreate(
+            network=self.network,
+            kind=kind,
+            netuid=netuid,
+            targetPrice=target_price,
+            amountTao=amount,
+            maxSlippagePct=max_slippage,
+            dryRun=self.dry_run if dry_run is None else dry_run,
+        )
+        return self._run(self.engine.create_watcher(req))
+
+    def plan_rebalance(self, targets: dict[int, float], max_slippage: float = 0.5) -> RebalancePlan:
+        req = RebalancePlanRequest(
+            network=self.network,
+            targets=[TargetWeight(netuid=k, pct=v) for k, v in targets.items()],
+            maxSlippagePct=max_slippage,
+        )
+        return self._run(self.engine.build_rebalance_plan(req))
+
+    def rebalance(
+        self,
+        targets: dict[int, float],
+        max_slippage: float = 0.5,
+        interval_blocks: int = 25,
+        dry_run: Optional[bool] = None,
+    ) -> Job:
+        req = RebalanceExecuteRequest(
+            network=self.network,
+            targets=[TargetWeight(netuid=k, pct=v) for k, v in targets.items()],
+            maxSlippagePct=max_slippage,
+            intervalBlocks=interval_blocks,
+            dryRun=self.dry_run if dry_run is None else dry_run,
+        )
+        return self._run(self.engine.submit_rebalance(req))

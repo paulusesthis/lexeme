@@ -1,0 +1,402 @@
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
+
+import {
+  currentBlock as fallbackBlock,
+  jobs as fallbackJobs,
+  poolStats as fallbackStats,
+  stakedByNetuid as fallbackStaked,
+  subnets as fallbackSubnets,
+  wallet as fallbackWallet,
+  watchers as fallbackWatchers,
+  type Job,
+  type JobStatus,
+  type NetworkId,
+  type Subnet,
+  type TargetWeight,
+  type Watcher,
+  type WatcherKind,
+} from '../data/mockData'
+import { api, type WalletResponse } from '../lib/api'
+
+type CachedSnapshot = {
+  chainConnected: boolean
+  currentBlock: number
+  subnets: Subnet[]
+  wallet: WalletResponse
+  jobs: Job[]
+  watchers: Watcher[]
+  slippageSaved30dTao: number
+}
+
+const cacheKey = (network: NetworkId) => `taoroute:live:${network}`
+const LAST_WALLET_KEY = 'lexeme:lastWallet'
+
+type SavedWalletHint = {
+  mode: 'sandbox' | 'local'
+  walletName: string
+  address: string
+  fullAddress: string
+  custody: string
+}
+
+function readWalletHint(): SavedWalletHint | null {
+  try {
+    const raw = localStorage.getItem(LAST_WALLET_KEY)
+    return raw ? (JSON.parse(raw) as SavedWalletHint) : null
+  } catch {
+    return null
+  }
+}
+
+function writeWalletHint(w: WalletResponse) {
+  try {
+    localStorage.setItem(
+      LAST_WALLET_KEY,
+      JSON.stringify({
+        mode: w.mode,
+        walletName: w.walletName,
+        address: w.address,
+        fullAddress: w.fullAddress,
+        custody: w.custody,
+      })
+    )
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function readCache(network: NetworkId): CachedSnapshot | null {
+  try {
+    const raw = sessionStorage.getItem(cacheKey(network))
+    return raw ? (JSON.parse(raw) as CachedSnapshot) : null
+  } catch {
+    return null
+  }
+}
+
+function writeCache(network: NetworkId, snap: CachedSnapshot) {
+  try {
+    sessionStorage.setItem(cacheKey(network), JSON.stringify(snap))
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+type TaoRouteContextValue = {
+  network: NetworkId
+  setNetwork: (n: NetworkId) => void
+  loading: boolean
+  backendOnline: boolean
+  chainConnected: boolean
+  currentBlock: number
+  subnets: Subnet[]
+  getSubnet: (netuid: number) => Subnet
+  wallet: WalletResponse
+  jobs: Job[]
+  watchers: Watcher[]
+  activeJobsCount: number
+  slippageSaved30dTao: number
+  refreshAll: () => Promise<void>
+  selectWallet: (mode: 'sandbox' | 'local', walletName?: string) => Promise<void>
+  resetSandbox: (seedPortfolio?: boolean) => Promise<void>
+  topupSandbox: (amount?: number) => Promise<void>
+  submitTwap: (params: {
+    direction: 'stake' | 'unstake'
+    netuid: number
+    amountTao: number
+    maxSlippagePct: number
+    intervalBlocks: number
+    autoPause: boolean
+    dryRun: boolean
+  }) => Promise<Job | null>
+  updateJobStatus: (id: string, status: JobStatus) => Promise<void>
+  createWatcher: (params: {
+    kind: WatcherKind
+    netuid: number
+    targetPrice: number
+    amountTao: number
+    maxSlippagePct: number
+    executionMode?: 'twap' | 'instant'
+  }) => Promise<void>
+  toggleWatcher: (id: string, nextStatus: 'watching' | 'paused') => Promise<void>
+  deleteWatcher: (id: string) => Promise<void>
+  submitRebalance: (params: {
+    targets: TargetWeight[]
+    maxSlippagePct: number
+    intervalBlocks: number
+    dryRun: boolean
+  }) => Promise<Job | null>
+}
+
+const TaoRouteContext = createContext<TaoRouteContextValue | null>(null)
+
+export function TaoRouteProvider({
+  network,
+  setNetwork,
+  children,
+}: {
+  network: NetworkId
+  setNetwork: (n: NetworkId) => void
+  children: React.ReactNode
+}) {
+  const initialCache = readCache(network)
+  const walletHint = readWalletHint()
+
+  const [loading, setLoading] = useState(!initialCache)
+  const [backendOnline, setBackendOnline] = useState(Boolean(initialCache))
+  const [chainConnected, setChainConnected] = useState(initialCache?.chainConnected ?? false)
+  const [currentBlock, setCurrentBlock] = useState(initialCache?.currentBlock ?? 0)
+  const [subnets, setSubnets] = useState<Subnet[]>(initialCache?.subnets ?? [])
+  const [wallet, setWallet] = useState<WalletResponse>(
+    initialCache?.wallet ?? {
+      mode: walletHint?.mode ?? 'sandbox',
+      walletName: walletHint?.walletName ?? 'sandbox',
+      address: walletHint?.address ?? fallbackWallet.address,
+      fullAddress: walletHint?.fullAddress ?? '5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY',
+      freeTao: 0,
+      stakedTao: 0,
+      custody: walletHint?.custody ?? 'Testnet Sandbox',
+      stakedByNetuid: {},
+      walletReady: false,
+      network,
+      availableLocalWallets: [],
+    }
+  )
+  const [jobs, setJobs] = useState<Job[]>(initialCache?.jobs ?? [])
+  const [watchers, setWatchers] = useState<Watcher[]>(initialCache?.watchers ?? [])
+  const [slippageSaved30dTao, setSlippageSaved30dTao] = useState(initialCache?.slippageSaved30dTao ?? 0)
+  const requestIdRef = useRef(0)
+  const activeNetworkRef = useRef<NetworkId>(network)
+  activeNetworkRef.current = network
+
+  const refreshAll = useCallback(async () => {
+    const reqId = ++requestIdRef.current
+    const targetNetwork = network
+    try {
+      const [health, liveSubnets, liveWallet, liveJobs, liveWatchers, liveStats] = await Promise.all([
+        api.getHealth(targetNetwork),
+        api.getSubnets(targetNetwork),
+        api.getWallet(targetNetwork),
+        api.getJobs(targetNetwork),
+        api.getWatchers(targetNetwork),
+        api.getStats(targetNetwork),
+      ])
+      // Discard stale responses if the user switched networks while this request was in flight
+      if (reqId !== requestIdRef.current || activeNetworkRef.current !== targetNetwork) return
+
+      setBackendOnline(true)
+      setChainConnected(health.connected)
+      setCurrentBlock(health.currentBlock)
+      setSubnets(liveSubnets)
+      setWallet(liveWallet)
+      writeWalletHint(liveWallet)
+      setJobs(liveJobs)
+      setWatchers(liveWatchers)
+      setSlippageSaved30dTao(liveStats.slippageSaved30dTao)
+      setLoading(false)
+
+      writeCache(targetNetwork, {
+        chainConnected: health.connected,
+        currentBlock: health.currentBlock,
+        subnets: liveSubnets,
+        wallet: liveWallet,
+        jobs: liveJobs,
+        watchers: liveWatchers,
+        slippageSaved30dTao: liveStats.slippageSaved30dTao,
+      })
+    } catch {
+      if (reqId !== requestIdRef.current || activeNetworkRef.current !== targetNetwork) return
+      setBackendOnline(false)
+      setChainConnected(false)
+      setLoading(false)
+    }
+  }, [network])
+
+  useEffect(() => {
+    // Immediately enter loading state on network switch so old network balances/stats never linger
+    setLoading(true)
+    const cached = readCache(network)
+    if (cached) {
+      setChainConnected(cached.chainConnected)
+      setCurrentBlock(cached.currentBlock)
+      setSubnets(cached.subnets)
+      setJobs(cached.jobs)
+      setWatchers(cached.watchers)
+      setSlippageSaved30dTao(cached.slippageSaved30dTao)
+      setWallet((prev) =>
+        cached.wallet && cached.wallet.mode === prev.mode && cached.wallet.walletName === prev.walletName
+          ? cached.wallet
+          : prev
+      )
+    }
+    void refreshAll()
+    const id = window.setInterval(() => {
+      void refreshAll()
+    }, 10000)
+    return () => window.clearInterval(id)
+  }, [network, refreshAll])
+
+  const getSubnet = useCallback(
+    (netuid: number): Subnet => {
+      const found = subnets.find((s) => s.netuid === netuid) ?? fallbackSubnets.find((s) => s.netuid === netuid)
+      if (found) return found
+      return {
+        netuid,
+        name: `Subnet ${netuid}`,
+        alphaPrice: 0.01,
+        change24h: 0,
+        liquidityTao: 1000,
+        rawApy: 0,
+        netApy: 0,
+      }
+    },
+    [subnets]
+  )
+
+  const submitTwap: TaoRouteContextValue['submitTwap'] = async (params) => {
+    try {
+      const created = await api.submitTwap({ network, ...params })
+      setJobs((prev) => [created, ...prev.filter((j) => j.id !== created.id)])
+      void refreshAll()
+      return created
+    } catch {
+      return null
+    }
+  }
+
+  const updateJobStatus: TaoRouteContextValue['updateJobStatus'] = async (id, status) => {
+    setJobs((prev) => prev.map((j) => (j.id === id ? { ...j, status, pauseReason: undefined } : j)))
+    try {
+      if (status === 'paused') await api.pauseJob(id)
+      else if (status === 'running') await api.resumeJob(id)
+      else if (status === 'aborted') await api.abortJob(id)
+      await refreshAll()
+    } catch {
+      // Keep optimistic update if offline
+    }
+  }
+
+  const createWatcher: TaoRouteContextValue['createWatcher'] = async (params) => {
+    try {
+      const created = await api.createWatcher({
+        network,
+        ...params,
+        dryRun: network === 'finney',
+      })
+      setWatchers((prev) => [created, ...prev])
+    } catch {
+      setWatchers((prev) => [
+        { ...params, id: `W-${120 + prev.length}`, status: 'watching' },
+        ...prev,
+      ])
+    }
+  }
+
+  const toggleWatcher: TaoRouteContextValue['toggleWatcher'] = async (id, nextStatus) => {
+    setWatchers((prev) => prev.map((w) => (w.id === id ? { ...w, status: nextStatus } : w)))
+    try {
+      if (nextStatus === 'paused') await api.pauseWatcher(id)
+      else await api.resumeWatcher(id)
+    } catch {
+      // Optimistic fallback
+    }
+  }
+
+  const deleteWatcher: TaoRouteContextValue['deleteWatcher'] = async (id) => {
+    setWatchers((prev) => prev.filter((w) => w.id !== id))
+    try {
+      await api.deleteWatcher(id)
+    } catch {
+      // Optimistic fallback
+    }
+  }
+
+  const submitRebalance: TaoRouteContextValue['submitRebalance'] = async (params) => {
+    try {
+      const created = await api.submitRebalance({ network, ...params })
+      setJobs((prev) => [created, ...prev.filter((j) => j.id !== created.id)])
+      void refreshAll()
+      return created
+    } catch {
+      return null
+    }
+  }
+
+  const selectWallet: TaoRouteContextValue['selectWallet'] = async (mode, walletName) => {
+    try {
+      const updated = await api.selectWallet({ mode, walletName }, network)
+      setWallet(updated)
+      writeWalletHint(updated)
+      // Clear stale network caches so switching networks never flashes the old wallet mode
+      try {
+        sessionStorage.removeItem(cacheKey('finney'))
+        sessionStorage.removeItem(cacheKey('testnet'))
+      } catch {
+        // Ignore
+      }
+      await refreshAll()
+    } catch {
+      // Offline fallback
+    }
+  }
+
+  const resetSandbox: TaoRouteContextValue['resetSandbox'] = async (seedPortfolio = false) => {
+    try {
+      const updated = await api.resetSandbox(seedPortfolio, network)
+      setWallet(updated)
+      await refreshAll()
+    } catch {
+      // Offline fallback
+    }
+  }
+
+  const topupSandbox: TaoRouteContextValue['topupSandbox'] = async (amount = 100) => {
+    try {
+      const updated = await api.topupSandbox(amount, network)
+      setWallet(updated)
+      await refreshAll()
+    } catch {
+      // Offline fallback
+    }
+  }
+
+  const activeJobsCount = jobs.filter((j) => j.status === 'running' || j.status === 'paused').length
+
+  return (
+    <TaoRouteContext.Provider
+      value={{
+        network,
+        setNetwork,
+        loading,
+        backendOnline,
+        chainConnected,
+        currentBlock,
+        subnets,
+        getSubnet,
+        wallet,
+        jobs,
+        watchers,
+        activeJobsCount,
+        slippageSaved30dTao,
+        refreshAll,
+        selectWallet,
+        resetSandbox,
+        topupSandbox,
+        submitTwap,
+        updateJobStatus,
+        createWatcher,
+        toggleWatcher,
+        deleteWatcher,
+        submitRebalance,
+      }}
+    >
+      {children}
+    </TaoRouteContext.Provider>
+  )
+}
+
+export function useTaoRoute() {
+  const ctx = useContext(TaoRouteContext)
+  if (!ctx) throw new Error('useTaoRoute must be used inside TaoRouteProvider')
+  return ctx
+}

@@ -1,0 +1,152 @@
+import React, { useEffect, useState } from 'react'
+import { Menu, X } from 'lucide-react'
+
+import { Button } from '../../components/ui/Button'
+import { Logo } from '../../components/ui/Logo'
+import { FadeIn } from '../../components/ui/Motion'
+import { Pill } from '../../components/ui/Pill'
+import { useTaoRoute } from '../../context/TaoRouteContext'
+import type { AppRoute, Navigate } from '../../types/routes'
+
+import { CliDialog } from './components/CliDialog'
+import { ClosingSection } from './components/ClosingSection'
+import { Eclipse } from './components/Eclipse'
+import { FeatureGrid } from './components/FeatureGrid'
+import { Showcase } from './components/Showcase'
+import { landingPages } from './components/landingPages'
+
+type Props = Partial<typeof args> & { onNavigate?: Navigate }
+
+/** Route: / */
+export default function Landing(props: Props) {
+  const { showcaseTab, cliOpen, onNavigate } = { ...args, ...props }
+  const { setNetwork } = useTaoRoute()
+  const [tab, setTab] = useState(showcaseTab as AppRoute)
+  const [showCli, setShowCli] = useState(cliOpen)
+  const [showMenu, setShowMenu] = useState(false)
+
+  useEffect(() => {
+    setNetwork('testnet')
+  }, [setNetwork])
+  useEffect(() => setTab(showcaseTab as AppRoute), [showcaseTab])
+  useEffect(() => setShowCli(cliOpen), [cliOpen])
+
+  return (
+    <div className="min-h-screen overflow-x-clip bg-canvas font-sans text-ink">
+      <header className="sticky top-0 z-30 border-b border-white/[0.06] bg-canvas/75 backdrop-blur-md">
+        <div className="mx-auto flex h-14 max-w-[1248px] items-center justify-between gap-4 px-4 sm:px-6">
+          <Logo />
+
+          <nav
+            aria-label="Main"
+            className="hidden items-center gap-0.5 rounded-full border border-white/[0.08] bg-white/[0.03] p-1 lg:flex"
+          >
+            {landingPages.map((page) => (
+              <button
+                key={page.route}
+                type="button"
+                onClick={() => onNavigate?.(page.route)}
+                className="h-7 whitespace-nowrap rounded-full px-3.5 text-[13px] font-medium tracking-[-0.01em] text-muted transition-[background-color,color] duration-150 ease-out hover:bg-white/[0.07] hover:text-ink"
+              >
+                {page.label}
+              </button>
+            ))}
+          </nav>
+
+          <div className="flex items-center gap-3">
+            <span className="hidden items-center gap-1.5 text-xs font-medium text-muted sm:inline-flex">
+              <span className="size-1.5 rounded-full bg-[#60a5fa] shadow-[0_0_8px_#60a5fa]" aria-hidden="true" />
+              Testnet
+            </span>
+            <Button
+              variant="primary"
+              size="sm"
+              className="rounded-full px-4 text-[13px] font-medium"
+              onClick={() => onNavigate?.('/app/pools')}
+            >
+              Launch App
+            </Button>
+            <Button
+              size="sm"
+              className="w-8 rounded-full px-0 lg:hidden"
+              aria-label={showMenu ? 'Close menu' : 'Open menu'}
+              aria-expanded={showMenu}
+              onClick={() => setShowMenu(!showMenu)}
+            >
+              {showMenu ? <X className="size-3.5" /> : <Menu className="size-3.5" />}
+            </Button>
+          </div>
+        </div>
+        {showMenu && (
+          <nav
+            aria-label="Main"
+            className="absolute inset-x-0 top-full border-y border-line bg-canvas px-4 py-2 sm:px-6 lg:hidden"
+          >
+            {landingPages.map((page) => (
+              <button
+                key={page.route}
+                type="button"
+                onClick={() => onNavigate?.(page.route)}
+                className="block h-11 w-full text-left text-[15px] font-medium text-ink"
+              >
+                {page.label}
+              </button>
+            ))}
+            <Pill tone="positive" dot className="my-3 sm:hidden">
+              Testnet Live
+            </Pill>
+          </nav>
+        )}
+      </header>
+
+      <main>
+        <Eclipse className="px-4 pb-20 pt-16 sm:px-6 sm:pt-24 lg:pb-28">
+          <div className="mx-auto max-w-[760px] text-center">
+            <FadeIn y={12}>
+              <h1 className="text-balance text-[36px] font-semibold leading-[1.08] tracking-[-0.035em] sm:text-5xl lg:text-[62px]">
+                The execution layer for Bittensor dTAO.
+              </h1>
+            </FadeIn>
+            <FadeIn delay={0.07} y={10}>
+              <p className="mx-auto mt-5 max-w-[560px] text-pretty text-base leading-relaxed text-ink/70 sm:text-[17px]">
+                Non-custodial TWAP execution, automated price triggers, and multi-subnet basket rebalancing directly from
+                your local coldkey.
+              </p>
+            </FadeIn>
+            <FadeIn delay={0.13} y={8}>
+              <div className="mt-8 flex flex-wrap justify-center gap-3">
+                <Button variant="primary" size="lg" onClick={() => onNavigate?.('/app/pools')}>
+                  Launch Terminal
+                </Button>
+                <Button size="lg" aria-haspopup="dialog" onClick={() => setShowCli(true)}>
+                  CLI & SDK
+                </Button>
+              </div>
+            </FadeIn>
+          </div>
+          <FadeIn delay={0.18} y={14}>
+            <Showcase tab={tab} onTabChange={setTab} onNavigate={onNavigate} />
+          </FadeIn>
+        </Eclipse>
+
+        <FeatureGrid />
+        <ClosingSection onNavigate={onNavigate} />
+      </main>
+
+      <CliDialog open={showCli} onClose={() => setShowCli(false)} />
+    </div>
+  )
+}
+
+export const args = {
+  showcaseTab: '/app/pools',
+  cliOpen: false,
+}
+
+export const argTypes = {
+  showcaseTab: {
+    control: 'select',
+    options: ['/app/pools', '/app/twap', '/app/limits', '/app/rebalancer', '/app/jobs'],
+  },
+  cliOpen: { control: 'boolean' },
+}
