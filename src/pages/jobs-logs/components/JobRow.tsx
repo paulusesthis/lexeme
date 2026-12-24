@@ -38,7 +38,7 @@ export function JobRow({ job, open, onToggle, onStatusChange }: Props) {
         open ? 'border-line-strong bg-raised/70' : 'border-line hover:border-line-strong/80 hover:bg-raised/40'
       )}
     >
-      <div className="relative grid grid-cols-1 items-center gap-4 px-4 py-4 sm:px-5 lg:grid-cols-[210px_minmax(0,1.2fr)_minmax(190px,1fr)_104px_156px] lg:gap-x-5">
+      <div className="relative grid grid-cols-1 items-center gap-3 px-4 py-4 sm:px-5 lg:grid-cols-[210px_minmax(0,1.2fr)_minmax(190px,1fr)_104px_156px] lg:gap-x-5">
         {/* 1. Chevron + Job ID + Type + Status badge */}
         <div className="flex items-center gap-3">
           <button
@@ -61,7 +61,7 @@ export function JobRow({ job, open, onToggle, onStatusChange }: Props) {
             />
           </button>
 
-          <div className="min-w-0">
+          <div className="flex min-w-0 flex-1 items-center justify-between gap-2 lg:block">
             <div className="flex items-center gap-2">
               <span className="font-mono text-sm font-semibold text-ink">{job.id}</span>
               <span className="rounded-md border border-white/[0.08] bg-white/[0.04] px-1.5 py-0.5 text-[11px] font-medium text-white/80">
@@ -70,7 +70,7 @@ export function JobRow({ job, open, onToggle, onStatusChange }: Props) {
             </div>
             <span
               className={cn(
-                'mt-1.5 inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium',
+                'inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium lg:mt-1.5',
                 status.pill
               )}
             >
@@ -112,7 +112,7 @@ export function JobRow({ job, open, onToggle, onStatusChange }: Props) {
         </div>
 
         {/* 5. Consistent Right Action Column */}
-        <div className="relative z-10 flex items-center justify-end gap-2">
+        <div className={cn('relative z-10 flex items-center justify-end gap-2', !active && 'hidden lg:flex')}>
           {active ? (
             <>
               <Button

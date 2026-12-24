@@ -50,7 +50,7 @@ export function OrderBuilder({
   return (
     <Card className="lg:sticky lg:top-20">
       <CardHeader title="Order Builder" />
-      <div className="flex flex-col gap-5 p-5">
+      <div className="flex flex-col gap-4 p-4 sm:gap-5 sm:p-5">
         <Segmented
           label="Order side"
           fill
@@ -157,14 +157,14 @@ export function OrderBuilder({
         />
       </div>
 
-      <div className="border-t border-line p-5">
+      <div className="border-t border-line p-4 sm:p-5">
         <div className="grid grid-cols-2 gap-2">
-          <Button className="h-10 px-2" disabled={!ready} onClick={onDryRun}>
+          <Button className="h-10 px-2 text-[13px] sm:text-sm" disabled={!ready} onClick={onDryRun}>
             Dry-Run Preview
           </Button>
           <Button
             variant="primary"
-            className="h-10 px-2"
+            className="h-10 px-2 text-[13px] sm:text-sm"
             disabled={!ready || dryRunOnly || status === 'started'}
             onClick={onStart}
           >

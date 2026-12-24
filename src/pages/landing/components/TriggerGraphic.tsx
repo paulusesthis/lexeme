@@ -12,7 +12,7 @@ export function TriggerGraphic() {
 
   return (
     <div
-      className="flex h-full w-full flex-col justify-between rounded-xl border border-white/[0.06] bg-black/40 p-5"
+      className="flex h-full w-full flex-col justify-between rounded-xl border border-white/[0.06] bg-black/40 p-4 sm:p-5"
       role="img"
       aria-label="Alpha price crosses its target and the order is triggered"
     >
@@ -24,7 +24,7 @@ export function TriggerGraphic() {
         </span>
       </div>
 
-      <div className="relative mt-3 h-[142px] w-full">
+      <div className="relative mt-3 h-[126px] w-full sm:h-[142px]">
         <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 size-full" fill="none">
           <defs>
             <linearGradient id="lexemeTriggerFill" x1="0" y1="0" x2="0" y2="1">

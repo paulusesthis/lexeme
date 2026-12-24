@@ -31,7 +31,7 @@ export function RebalancePlan({ steps, total, hasStake, status, network, classNa
 
   return (
     <Card className={className}>
-      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 border-b border-line px-5 py-4">
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 border-b border-line px-4 py-4 sm:px-5">
         <div className="min-w-0">
           <h2 className="text-[15px] font-semibold">Rebalance Plan</h2>
           <p role="status" className="mt-1 text-[13px] leading-5 text-muted">
@@ -64,13 +64,13 @@ export function RebalancePlan({ steps, total, hasStake, status, network, classNa
             )}
           </p>
         </div>
-        <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto">
-          <Button className="px-2 sm:px-4" disabled={!ready || status === 'queued'} onClick={on.onDryRun}>
+        <div className="grid w-full grid-cols-1 gap-2 sm:flex sm:w-auto">
+          <Button className="w-full sm:w-auto sm:px-4" disabled={!ready || status === 'queued'} onClick={on.onDryRun}>
             Dry-Run Rebalance
           </Button>
           <Button
             variant="primary"
-            className="px-2 sm:px-4"
+            className="w-full sm:w-auto sm:px-4"
             disabled={!ready || dryRunOnly || status === 'queued'}
             onClick={on.onExecute}
           >
@@ -113,7 +113,7 @@ export function RebalancePlan({ steps, total, hasStake, status, network, classNa
               ))}
             </tbody>
           </Table>
-          <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t border-line px-5 py-3 text-[13px] text-muted">
+          <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t border-line px-4 py-3 text-[13px] text-muted sm:px-5">
             <span>
               Est. slippage cost <span className="font-mono text-ink">{formatTao(cost)}</span>
             </span>

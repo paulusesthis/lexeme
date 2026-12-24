@@ -55,7 +55,7 @@ export function AllocationPanel({
         </span>
       </CardHeader>
 
-      <div className="flex flex-wrap items-center gap-2 px-5 pt-4">
+      <div className="flex flex-wrap items-center gap-2 px-4 pt-4 sm:px-5">
         {presets.map((preset) => {
           const active = sameTargets(targets, preset.targets)
           return (
@@ -78,7 +78,7 @@ export function AllocationPanel({
         )}
       </div>
 
-      <ul className="flex flex-col gap-4 px-5 py-5">
+      <ul className="flex flex-col gap-4 px-4 py-4 sm:px-5 sm:py-5">
         {targets.map((target) => (
           <li key={target.netuid}>
             <TargetSlider
@@ -91,9 +91,9 @@ export function AllocationPanel({
         ))}
       </ul>
 
-      <div className="mt-auto border-t border-line px-5 py-4">
+      <div className="mt-auto border-t border-line px-4 py-4 sm:px-5">
         {total !== 100 && (
-          <div className="mb-4 flex items-center justify-between gap-3 text-[13px] text-negative">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 text-[13px] text-negative">
             <span>
               {total > 100 ? `${total - 100}% over. Lower a target.` : `${100 - total}% left to allocate.`}
             </span>

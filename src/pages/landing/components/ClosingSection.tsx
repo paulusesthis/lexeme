@@ -15,7 +15,7 @@ export function ClosingSection({ onNavigate }: { onNavigate?: Navigate }) {
   const { chainConnected, backendOnline } = useTaoRoute()
   return (
     <section className="relative overflow-hidden">
-      <div className="relative isolate px-4 pb-20 pt-24 text-center sm:px-6 lg:pb-24 lg:pt-32">
+      <div className="relative isolate px-4 pb-16 pt-16 text-center sm:px-6 sm:pb-20 sm:pt-24 lg:pb-24 lg:pt-32">
         {/* Subtle breathing cobalt ambient glow + soft drifting orbital beam */}
         <div className="pointer-events-none absolute inset-0 -z-10 overflow-hidden" aria-hidden="true">
           <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[#60a5fa]/35 to-transparent" />
@@ -46,17 +46,17 @@ export function ClosingSection({ onNavigate }: { onNavigate?: Navigate }) {
         </div>
 
         <Reveal>
-          <h2 className="text-balance text-4xl font-semibold leading-[1.1] tracking-[-0.035em] sm:text-5xl lg:text-[56px]">
+          <h2 className="text-balance text-[30px] font-semibold leading-[1.1] tracking-[-0.035em] sm:text-5xl lg:text-[56px]">
             Start routing <span className="text-white/45">with precision.</span>
           </h2>
-          <p className="mx-auto mt-4 max-w-[460px] text-pretty text-sm leading-relaxed text-muted sm:text-base">
+          <p className="mx-auto mt-3.5 max-w-[460px] text-pretty text-sm leading-relaxed text-muted sm:mt-4 sm:text-base">
             Try the sandbox risk-free or sign directly from your local Bittensor coldkey.
           </p>
-          <div className="mt-8 flex flex-wrap justify-center gap-3">
-            <Button variant="primary" size="lg" onClick={() => onNavigate?.('/app/pools')}>
+          <div className="mx-auto mt-7 flex max-w-[320px] flex-col items-stretch justify-center gap-2.5 sm:mt-8 sm:max-w-none sm:flex-row sm:items-center sm:gap-3">
+            <Button variant="primary" size="lg" className="w-full sm:w-auto" onClick={() => onNavigate?.('/app/pools')}>
               Launch Terminal
             </Button>
-            <Button size="lg" onClick={() => window.open(githubUrl, '_blank', 'noopener')}>
+            <Button size="lg" className="w-full sm:w-auto" onClick={() => window.open(githubUrl, '_blank', 'noopener')}>
               View on GitHub
             </Button>
           </div>
@@ -66,10 +66,10 @@ export function ClosingSection({ onNavigate }: { onNavigate?: Navigate }) {
       <DotMatrixBanner />
 
       <footer className="border-t border-white/[0.06] bg-canvas px-4 sm:px-6">
-        <div className="mx-auto max-w-[1200px] py-12 lg:py-14">
-          <div className="grid grid-cols-1 gap-10 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)]">
+        <div className="mx-auto max-w-[1200px] py-10 sm:py-12 lg:py-14">
+          <div className="grid grid-cols-2 gap-x-6 gap-y-8 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)]">
             {/* Brand + live status */}
-            <div className="flex flex-col items-start gap-3">
+            <div className="col-span-2 flex flex-col items-start gap-3 md:col-span-1">
               <Logo onClick={() => onNavigate?.('/')} />
               <p className="max-w-[300px] text-xs leading-relaxed text-muted">
                 Non-custodial execution router for Bittensor dTAO. Slice stakes, automate price triggers, and rebalance locally.

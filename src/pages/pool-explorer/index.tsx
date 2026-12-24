@@ -42,7 +42,7 @@ export default function PoolExplorer(props: Props) {
       onNetworkChange={onNetworkChange}
       onNavigate={onNavigate}
     >
-      <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
+      <dl className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4 lg:gap-4">
         <Stat label="Total Staked" value={formatTao(wallet.stakedTao)} loading={loading} />
         <Stat label="Active Jobs" value={formatNumber(activeJobsCount)} loading={loading} />
         <Stat
@@ -89,16 +89,23 @@ export default function PoolExplorer(props: Props) {
       </div>
 
       <Card>
-        <div className="flex h-14 items-center justify-between gap-4 border-b border-line px-5">
-          <div className="flex items-center gap-2.5">
-            <h2 className="text-[15px] font-semibold">Subnet Pools</h2>
+        <div className="flex min-h-13 flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-line px-4 py-3 sm:h-14 sm:px-5 sm:py-0">
+          <div className="flex min-w-0 items-center gap-2">
+            <h2 className="text-[14px] font-semibold sm:text-[15px]">Subnet Pools</h2>
             {backendOnline && (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-raised px-2.5 py-0.5 font-mono text-[11px] text-muted">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-raised px-2 py-0.5 font-mono text-[10.5px] text-muted sm:px-2.5 sm:text-[11px]">
                 <span
                   className={`size-1.5 rounded-full ${chainConnected ? 'bg-[#60a5fa]' : 'bg-line-strong'}`}
                   aria-hidden="true"
                 />
-                {chainConnected ? `Live RPC · ${formatBlock(currentBlock)}` : 'Cached'}
+                {chainConnected ? (
+                  <>
+                    <span>Live RPC</span>
+                    <span className="hidden sm:inline">· {formatBlock(currentBlock)}</span>
+                  </>
+                ) : (
+                  'Cached'
+                )}
               </span>
             )}
           </div>
@@ -144,13 +151,13 @@ function Stat({
   loading?: boolean
 }) {
   return (
-    <Card className="flex flex-col gap-2 p-4 sm:p-5">
-      <dt className="whitespace-nowrap text-[13px] text-muted">{label}</dt>
+    <Card className="flex flex-col gap-1.5 p-3.5 sm:gap-2 sm:p-5">
+      <dt className="truncate text-xs text-muted sm:text-[13px]">{label}</dt>
       <dd
-        className={`whitespace-nowrap font-mono text-lg font-medium sm:text-2xl ${positive ? 'text-positive' : 'text-ink'}`}
+        className={`truncate font-mono text-base font-medium sm:text-2xl ${positive ? 'text-positive' : 'text-ink'}`}
       >
         {loading ? (
-          <span className="inline-block h-7 w-24 animate-pulse rounded-md bg-white/[0.08] align-middle" aria-label="Loading" />
+          <span className="inline-block h-6 w-20 animate-pulse rounded-md bg-white/[0.08] align-middle sm:h-7 sm:w-24" aria-label="Loading" />
         ) : (
           value
         )}

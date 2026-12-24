@@ -113,6 +113,7 @@ export function CreateWatcher({ initialKind, trade = exampleTrade, network, onCr
       <CardHeader title="Create Watcher">
         <Segmented
           label="Order type"
+          className="w-full sm:w-auto"
           value={kind}
           onChange={(next) => {
             if (next === kind) return
@@ -132,7 +133,7 @@ export function CreateWatcher({ initialKind, trade = exampleTrade, network, onCr
       </CardHeader>
 
       <form onSubmit={submit} onChange={() => setConfirmation('')}>
-        <div className="grid gap-x-5 gap-y-6 p-5 sm:grid-cols-2 lg:grid-cols-[1.15fr_1.35fr_1fr_1fr]">
+        <div className="grid gap-x-5 gap-y-5 p-4 sm:grid-cols-2 sm:gap-y-6 sm:p-5 lg:grid-cols-[1.15fr_1.35fr_1fr_1fr]">
           <Field label="Subnet" htmlFor="watcher-subnet">
             <Select
               id="watcher-subnet"
@@ -155,7 +156,7 @@ export function CreateWatcher({ initialKind, trade = exampleTrade, network, onCr
                 </option>
               ))}
             </Select>
-            <p className="flex h-8 items-center gap-2 whitespace-nowrap text-[13px] text-muted">
+            <p className="flex min-h-8 flex-wrap items-center gap-x-2 gap-y-0.5 text-[12.5px] text-muted sm:h-8 sm:text-[13px]">
               Spot
               <span className="font-mono text-ink">{formatPrice(spot)} TAO</span>
               <span className={cn('font-mono text-xs', subnet.change24h >= 0 ? 'text-positive' : 'text-negative')}>
@@ -231,7 +232,7 @@ export function CreateWatcher({ initialKind, trade = exampleTrade, network, onCr
                 setAmount(event.target.value)
               }}
             />
-            <p className="flex h-8 items-center gap-2 whitespace-nowrap text-[13px] text-muted">
+            <p className="flex min-h-8 flex-wrap items-center gap-x-2 gap-y-0.5 text-[12.5px] text-muted sm:h-8 sm:text-[13px]">
               {side === 'stake' ? (
                 <>
                   Free <span className="font-mono text-ink">{formatTao(wallet.freeTao)}</span>
@@ -290,7 +291,7 @@ export function CreateWatcher({ initialKind, trade = exampleTrade, network, onCr
               aria-describedby="watcher-slippage-error"
               onChange={(event) => setSlippage(event.target.value)}
             />
-            <p className="flex h-8 items-center gap-2 whitespace-nowrap text-[13px] text-muted">
+            <p className="flex min-h-8 flex-wrap items-center gap-x-2 gap-y-0.5 text-[12.5px] text-muted sm:h-8 sm:text-[13px]">
               {!quote ? (
                 <>Sent in <span className="font-mono text-ink">-</span> slices</>
               ) : isInstant ? (
@@ -312,7 +313,7 @@ export function CreateWatcher({ initialKind, trade = exampleTrade, network, onCr
           </Field>
         </div>
 
-        <div className="flex flex-col gap-4 border-t border-line px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-3.5 border-t border-line px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-5">
           <p className="text-sm text-muted" aria-live="polite">
             {confirmation ? (
               <span className="text-positive">{confirmation}</span>

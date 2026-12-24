@@ -132,7 +132,7 @@ export function ActiveWatchers({ watchers, onChange }: Props) {
 
           <ul className="xl:hidden">
             {nearestFirst.map((watcher) => (
-              <li key={watcher.id} className="flex flex-col gap-4 border-b border-line p-5 last:border-0">
+              <li key={watcher.id} className="flex flex-col gap-3.5 border-b border-line p-4 last:border-0 sm:gap-4 sm:p-5">
                 <div className="flex items-center justify-between gap-3">
                   <SubnetName netuid={watcher.netuid} />
                   <KindPill watcher={watcher} />

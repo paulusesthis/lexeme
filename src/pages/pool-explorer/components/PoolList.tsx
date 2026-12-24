@@ -11,13 +11,13 @@ export function PoolList({ pools, onRoute, className }: PoolsProps) {
   return (
     <ul className={className}>
       {pools.map(({ subnet, quote }) => (
-        <li key={subnet.netuid} className="border-b border-line px-5 py-4 last:border-0">
-          <div className="flex items-center justify-between gap-3">
+        <li key={subnet.netuid} className="border-b border-line px-4 py-4 last:border-0 sm:px-5">
+          <div className="flex items-center justify-between gap-2.5">
             <SubnetName netuid={subnet.netuid} />
             <SavePill pct={quote.savedPct} />
           </div>
 
-          <dl className="mt-4 grid grid-cols-3 gap-x-3 gap-y-3 sm:grid-cols-6">
+          <dl className="mt-3.5 grid grid-cols-3 gap-x-2.5 gap-y-3 sm:mt-4 sm:grid-cols-6 sm:gap-x-3">
             <Figure label="Alpha Price" value={subnet.alphaPrice.toFixed(4)} />
             <Figure label="Liquidity" value={formatNumber(subnet.liquidityTao)} />
             <Figure label="Raw APY" value={`${subnet.rawApy.toFixed(1)}%`} />
@@ -50,8 +50,8 @@ export function PoolList({ pools, onRoute, className }: PoolsProps) {
 function Figure({ label, value, tone = 'text-ink' }: { label: string; value: string; tone?: string }) {
   return (
     <div className="min-w-0">
-      <dt className="whitespace-nowrap text-xs text-muted">{label}</dt>
-      <dd className={`mt-1 whitespace-nowrap font-mono text-[13px] ${tone}`}>{value}</dd>
+      <dt className="truncate text-[11px] text-muted sm:text-xs">{label}</dt>
+      <dd className={`mt-1 truncate font-mono text-[12.5px] sm:text-[13px] ${tone}`}>{value}</dd>
     </div>
   )
 }

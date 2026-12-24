@@ -32,15 +32,15 @@ export function GuardrailsGraphic() {
     <div className="flex h-full w-full flex-col justify-between rounded-xl border border-white/[0.06] bg-black/40 p-2">
       <ul className="flex h-full flex-col divide-y divide-white/[0.06]">
         {checks.map(({ icon: Icon, label, meta, value }) => (
-          <li key={label} className="flex flex-1 items-center gap-3.5 px-3.5 py-3">
+          <li key={label} className="flex flex-1 items-center gap-2.5 px-2.5 py-2.5 sm:gap-3.5 sm:px-3.5 sm:py-3">
             <span className="grid size-8 shrink-0 place-items-center rounded-lg border border-white/[0.08] bg-white/[0.04] text-[#93c5fd]">
               <Icon className="size-3.5" aria-hidden="true" />
             </span>
             <div className="min-w-0 flex-1">
-              <p className="truncate text-[13px] font-medium text-ink">{label}</p>
+              <p className="truncate text-[12.5px] font-medium text-ink sm:text-[13px]">{label}</p>
               <p className="truncate text-[11px] text-muted">{meta}</p>
             </div>
-            <span className="shrink-0 rounded-md border border-white/[0.07] bg-white/[0.03] px-2 py-1 text-[11px] font-medium tabular-nums text-white/75">
+            <span className="shrink-0 rounded-md border border-white/[0.07] bg-white/[0.03] px-2 py-1 text-[10.5px] font-medium tabular-nums text-white/75 sm:text-[11px]">
               {value}
             </span>
           </li>

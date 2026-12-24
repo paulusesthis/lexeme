@@ -36,7 +36,7 @@ export function Segmented<T extends string>({ label, options, value, onChange, f
             aria-pressed={active}
             onClick={() => onChange?.(option.value)}
             className={cn(
-              'relative z-10 inline-flex h-7 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-2 text-[13px] font-medium sm:px-3',
+              'relative z-10 inline-flex h-7 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-2.5 text-xs font-medium sm:px-3 sm:text-[13px]',
               '-outline-offset-2 transition-[color] duration-150 ease-out',
               fill && 'flex-1',
               active ? 'text-ink' : 'text-muted hover:text-ink'

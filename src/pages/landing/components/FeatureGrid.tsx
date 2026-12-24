@@ -9,14 +9,14 @@ import { TwapBarsGraphic } from './TwapBarsGraphic'
 
 export function FeatureGrid() {
   return (
-    <section className="relative border-t border-white/[0.06] px-4 py-20 sm:px-6 lg:py-28">
+    <section className="relative border-t border-white/[0.06] px-4 py-16 sm:px-6 sm:py-20 lg:py-28">
       <div className="mx-auto max-w-[1200px]">
-        <Reveal className="mx-auto mb-12 max-w-[680px] text-center lg:mb-14">
+        <Reveal className="mx-auto mb-10 max-w-[680px] text-center sm:mb-12 lg:mb-14">
           <p className="text-xs font-medium tracking-[0.08em] text-[#93c5fd]">Built for dTAO liquidity</p>
-          <h2 className="mt-3 text-balance text-3xl font-semibold leading-[1.12] tracking-[-0.035em] text-ink sm:text-[38px]">
+          <h2 className="mt-2.5 text-balance text-[26px] font-semibold leading-[1.14] tracking-[-0.035em] text-ink sm:mt-3 sm:text-[38px]">
             Execute large stakes <span className="text-white/45">without moving the market.</span>
           </h2>
-          <p className="mx-auto mt-3.5 max-w-[520px] text-pretty text-sm leading-relaxed text-muted sm:text-[15px]">
+          <p className="mx-auto mt-3 max-w-[520px] text-pretty text-[13.5px] leading-relaxed text-muted sm:mt-3.5 sm:text-[15px]">
             Slice orders across blocks, automate local price triggers, and rebalance subnet positions directly from your coldkey.
           </p>
         </Reveal>
@@ -35,12 +35,12 @@ export function FeatureGrid() {
                 className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[#60a5fa]/30 to-transparent opacity-0 transition-opacity duration-300 group-hover:opacity-100"
                 aria-hidden="true"
               />
-              <div className="flex h-[260px] items-center justify-center px-6 pt-6 sm:px-8">
+              <div className="flex min-h-[228px] items-center justify-center px-4 pt-4 sm:h-[260px] sm:px-8 sm:pt-6">
                 <Graphic />
               </div>
-              <div className="mt-auto px-6 pb-7 pt-2 sm:px-7">
+              <div className="mt-auto px-4 pb-5 pt-3 sm:px-7 sm:pb-7 sm:pt-2">
                 <h3 className="text-[15px] font-semibold tracking-[-0.015em] text-ink">{title}</h3>
-                <p className="mt-1.5 max-w-[500px] text-pretty text-[13.5px] leading-relaxed text-muted">
+                <p className="mt-1.5 max-w-[500px] text-pretty text-[13px] leading-relaxed text-muted sm:text-[13.5px]">
                   {description}
                 </p>
               </div>

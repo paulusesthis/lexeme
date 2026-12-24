@@ -39,7 +39,7 @@ export function Showcase({ tab, onTabChange, onNavigate }: Props) {
   }
 
   return (
-    <div className="mx-auto mt-16 max-w-[1216px] sm:mt-24">
+    <div className="mx-auto mt-12 max-w-[1216px] sm:mt-24">
       <div ref={tabs} className="no-scrollbar relative overflow-x-auto">
         <div role="tablist" aria-label="Preview" onKeyDown={onKeyDown} className="mx-auto flex w-max gap-1 px-1 pt-1">
           {landingPages.map((page) => {
@@ -58,7 +58,7 @@ export function Showcase({ tab, onTabChange, onNavigate }: Props) {
               >
                 <span
                   className={cn(
-                    'relative z-10 flex h-9 items-center whitespace-nowrap rounded-lg px-3.5 text-sm font-medium transition-[color] duration-150 ease-out',
+                    'relative z-10 flex h-8 items-center whitespace-nowrap rounded-lg px-3 text-[13px] font-medium transition-[color] duration-150 ease-out sm:h-9 sm:px-3.5 sm:text-sm',
                     active ? 'text-ink' : 'text-muted group-hover:text-ink'
                   )}
                 >
@@ -103,12 +103,12 @@ export function Showcase({ tab, onTabChange, onNavigate }: Props) {
                   active ? 'translate-y-0 opacity-100' : 'pointer-events-none invisible translate-y-1.5 opacity-0'
                 )}
               >
-                <div className="flex h-13 shrink-0 items-center justify-between gap-4 border-b border-line px-5 text-sm">
+                <div className="flex min-h-12 shrink-0 items-center justify-between gap-3 border-b border-line px-4 py-2.5 text-[13px] sm:h-13 sm:gap-4 sm:px-5 sm:py-0 sm:text-sm">
                   <h2 className="truncate font-medium">{title}</h2>
                   <button
                     type="button"
                     onClick={() => onNavigate?.(page.route)}
-                    className="inline-flex shrink-0 items-center gap-1.5 text-muted transition-[color] duration-150 ease-out hover:text-ink"
+                    className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-muted transition-[color] duration-150 ease-out hover:text-ink sm:gap-1.5"
                   >
                     {link}
                     <ArrowRight className="size-3.5" aria-hidden="true" />

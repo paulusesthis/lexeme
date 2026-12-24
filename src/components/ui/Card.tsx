@@ -19,8 +19,8 @@ export function Card({ raised, className, ...rest }: React.HTMLAttributes<HTMLDi
 /** Title row with a hairline under it; children sit at the right. */
 export function CardHeader({ title, children }: { title: string; children?: React.ReactNode }) {
   return (
-    <div className="flex min-h-14 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line px-5 py-3">
-      <h2 className="text-[15px] font-semibold text-ink">{title}</h2>
+    <div className="flex min-h-13 flex-wrap items-center justify-between gap-x-4 gap-y-2.5 border-b border-line px-4 py-3 sm:min-h-14 sm:px-5">
+      <h2 className="text-[14px] font-semibold text-ink sm:text-[15px]">{title}</h2>
       {children}
     </div>
   )

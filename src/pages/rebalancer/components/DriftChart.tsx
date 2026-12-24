@@ -15,14 +15,14 @@ export function DriftChart({ rows }: { rows: DriftRow[] }) {
   return (
     <Card className="flex flex-col">
       <CardHeader title="Current vs Target">
-        <div className="flex items-center gap-4 text-xs text-muted">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted sm:gap-4 sm:text-xs">
           <Key className="bg-faint" label="Current" />
           <Key className="bg-negative" label="Above target" />
           <Key className="bg-ink" label="Target" />
         </div>
       </CardHeader>
 
-      <div className="flex flex-1 flex-col justify-between px-5 pb-4 pt-3">
+      <div className="flex flex-1 flex-col justify-between px-4 pb-4 pt-3 sm:px-5">
         <ul className="flex flex-col">
           {rows.map((row) => (
             <li

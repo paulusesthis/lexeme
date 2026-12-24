@@ -24,17 +24,17 @@ export function TwapPreview({ onNavigate }: { onNavigate?: Navigate }) {
   const open = () => onNavigate?.('/app/twap', { netuid: exampleTrade.netuid, amountTao: exampleTrade.amountTao })
   return (
     <div onClick={open} className="grid flex-1 cursor-pointer md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-      <div className="flex flex-col gap-4 border-b border-line px-5 py-4 md:border-b-0 md:border-r md:py-5">
-        <dl className="grid grid-cols-2 gap-4">
+      <div className="flex flex-col gap-4 border-b border-line px-4 py-4 sm:px-5 md:border-b-0 md:border-r md:py-5">
+        <dl className="grid grid-cols-2 gap-3 sm:gap-4">
           <div>
-            <dt className="text-[13px] text-muted">TWAP, {quote.slices} slices</dt>
-            <dd className="mt-1 font-mono text-2xl font-medium text-positive sm:text-[28px]">
+            <dt className="text-xs text-muted sm:text-[13px]">TWAP, {quote.slices} slices</dt>
+            <dd className="mt-1 font-mono text-xl font-medium text-positive sm:text-[28px]">
               -{quote.twapPct.toFixed(2)}%
             </dd>
           </div>
           <div>
-            <dt className="text-[13px] text-muted">Instant swap</dt>
-            <dd className="mt-1 font-mono text-2xl font-medium text-negative sm:text-[28px]">
+            <dt className="text-xs text-muted sm:text-[13px]">Instant swap</dt>
+            <dd className="mt-1 font-mono text-xl font-medium text-negative sm:text-[28px]">
               -{quote.instantPct.toFixed(2)}%
             </dd>
           </div>
@@ -66,11 +66,11 @@ export function TwapPreview({ onNavigate }: { onNavigate?: Navigate }) {
         </div>
       </div>
 
-      <figure className="flex min-w-0 flex-col px-5 py-4 md:py-5">
-        <figcaption className="text-[13px] text-muted">
+      <figure className="flex min-w-0 flex-col px-4 py-4 sm:px-5 md:py-5">
+        <figcaption className="text-xs leading-relaxed text-muted sm:text-[13px]">
           Price impact by swap size, SN{pool.netuid} {pool.name} pool ({pool.liquidityTao.toLocaleString()} TAO depth)
         </figcaption>
-        <div className="relative mt-3 min-h-32 flex-1 border-b border-line-strong md:min-h-44">
+        <div className="relative mt-3 min-h-36 flex-1 border-b border-line-strong md:min-h-44">
           <svg
             viewBox="0 0 100 100"
             preserveAspectRatio="none"
@@ -92,15 +92,15 @@ export function TwapPreview({ onNavigate }: { onNavigate?: Navigate }) {
           <Dot tao={sliceTao} yPct={y(quote.twapPct)} className="bg-positive" />
           <Dot tao={exampleTrade.amountTao} yPct={y(quote.instantPct)} className="bg-negative" />
           <div
-            className="absolute font-mono text-[11px] leading-4 text-positive sm:text-xs"
-            style={{ left: `${x(sliceTao)}%`, bottom: '53%' }}
+            className="absolute whitespace-nowrap font-mono text-[10px] leading-3.5 text-positive sm:text-xs sm:leading-4"
+            style={{ left: `${x(sliceTao)}%`, bottom: '50%' }}
           >
             {sliceTao.toFixed(1)} TAO slice
             <br />-{quote.twapPct.toFixed(2)}%
           </div>
           <div
-            className="absolute text-right font-mono text-[11px] leading-4 text-negative sm:text-xs"
-            style={{ right: `${100 - x(exampleTrade.amountTao)}%`, bottom: '73%' }}
+            className="absolute whitespace-nowrap text-right font-mono text-[10px] leading-3.5 text-negative sm:text-xs sm:leading-4"
+            style={{ right: `${100 - x(exampleTrade.amountTao)}%`, bottom: '74%' }}
           >
             {exampleTrade.amountTao} TAO at once
             <br />-{quote.instantPct.toFixed(2)}%

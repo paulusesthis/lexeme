@@ -41,6 +41,7 @@ export default function JobsLogs(props: Props) {
       actions={
         <Segmented<Filter>
           label="Filter jobs by status"
+          className="w-full sm:w-auto"
           value={filter}
           onChange={setFilter}
           options={filters.map(({ value, label }) => ({

@@ -9,7 +9,7 @@ export function TwapBarsGraphic() {
 
   return (
     <div
-      className="flex h-full w-full flex-col justify-between rounded-xl border border-white/[0.06] bg-black/40 p-5"
+      className="flex h-full w-full flex-col justify-between rounded-xl border border-white/[0.06] bg-black/40 p-4 sm:p-5"
       role="img"
       aria-label={`Instant swap slips ${exampleTrade.instantPct}%, ${exampleTrade.slices} TWAP slices slip ${exampleTrade.twapPct}%`}
     >
@@ -23,7 +23,7 @@ export function TwapBarsGraphic() {
       </div>
 
       {/* Bars stage */}
-      <div className="relative mt-4 flex h-[132px] items-end gap-6 border-b border-white/[0.08] pb-0">
+      <div className="relative mt-4 flex h-[122px] items-end gap-4 border-b border-white/[0.08] pb-0 sm:h-[132px] sm:gap-6">
         {/* Subtle horizontal slippage cap line */}
         <div
           className="pointer-events-none absolute inset-x-0 flex items-center"
@@ -37,7 +37,7 @@ export function TwapBarsGraphic() {
         </div>
 
         {/* Instant single bar */}
-        <div className="flex h-full w-16 shrink-0 flex-col items-center justify-end gap-1.5 sm:w-20">
+        <div className="flex h-full w-14 shrink-0 flex-col items-center justify-end gap-1.5 sm:w-20">
           <span className="text-[11px] font-medium tabular-nums text-white/70">-{exampleTrade.instantPct}%</span>
           <div
             className="w-full rounded-t-md border border-white/[0.12] border-b-0 bg-gradient-to-t from-white/[0.04] to-white/[0.20]"
@@ -50,7 +50,7 @@ export function TwapBarsGraphic() {
           <span className="text-[11px] font-medium tabular-nums text-[#93c5fd]">
             -{exampleTrade.twapPct}% per slice
           </span>
-          <div className="grid w-full grid-cols-10 items-end gap-1.5">
+          <div className="grid w-full grid-cols-10 items-end gap-1 sm:gap-1.5">
             {Array.from({ length: exampleTrade.slices }, (_, i) => (
               <div
                 key={i}
@@ -63,8 +63,8 @@ export function TwapBarsGraphic() {
       </div>
 
       {/* Bottom axis captions */}
-      <div className="mt-2.5 flex items-center gap-6 text-[11px] text-muted">
-        <span className="w-16 shrink-0 text-center sm:w-20">Instant</span>
+      <div className="mt-2.5 flex items-center gap-4 text-[11px] text-muted sm:gap-6">
+        <span className="w-14 shrink-0 text-center sm:w-20">Instant</span>
         <span className="flex-1">TWAP · {exampleTrade.slices} blocks</span>
       </div>
     </div>

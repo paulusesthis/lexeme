@@ -35,10 +35,10 @@ export function AppTopBar({ route, network, onNetworkChange, onNavigate }: Props
         initial={{ maxWidth: 1248 }}
         animate={{ maxWidth: 1360 }}
         transition={{ duration: 0.34, ease: [0.16, 1, 0.3, 1] }}
-        className="mx-auto flex h-14 w-full items-center justify-between gap-4 px-4 sm:px-6"
+        className="mx-auto flex h-14 w-full items-center justify-between gap-2 px-3 sm:gap-4 sm:px-6"
       >
         {/* Left: Brand + inline desktop nav */}
-        <div className="flex items-center gap-6">
+        <div className="flex shrink-0 items-center gap-6">
           <Logo onClick={() => onNavigate?.('/')} />
 
           <nav aria-label="App pages" className="hidden items-center gap-1 xl:flex">
@@ -71,11 +71,11 @@ export function AppTopBar({ route, network, onNetworkChange, onNavigate }: Props
         </div>
 
         {/* Right: Compact network switcher + clean wallet pill */}
-        <div className="flex items-center gap-2.5">
+        <div className="flex min-w-0 items-center gap-1.5 sm:gap-2.5">
           <div
             role="radiogroup"
             aria-label="Network"
-            className="inline-flex h-8 items-center rounded-lg border border-line bg-card p-0.5 text-xs"
+            className="inline-flex h-8 shrink-0 items-center rounded-lg border border-line bg-card p-0.5 text-xs"
           >
             {Object.values(networks).map(({ id, name, mode }) => {
               const selected = id === network
@@ -89,7 +89,7 @@ export function AppTopBar({ route, network, onNetworkChange, onNavigate }: Props
                   title={`${name} (${mode}) · Block ${formatBlock(currentBlock)}`}
                   onClick={() => onNetworkChange?.(id)}
                   className={cn(
-                    'inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-[background-color,color] duration-150 ease-out',
+                    'inline-flex h-7 items-center gap-1 rounded-md px-2 text-[11px] font-medium transition-[background-color,color] duration-150 ease-out sm:gap-1.5 sm:px-2.5 sm:text-xs',
                     selected ? 'bg-control text-ink' : 'text-muted hover:text-ink'
                   )}
                 >
@@ -127,16 +127,16 @@ export function AppTopBar({ route, network, onNetworkChange, onNavigate }: Props
             type="button"
             onClick={() => setWalletOpen(true)}
             title={`${wallet.custody} · Block ${currentBlock > 0 ? formatBlock(currentBlock) : '—'} · ${backendOnline ? (chainConnected ? 'Live Subtensor RPC' : 'Local Engine') : 'Offline Preview'}`}
-            className="flex h-8 items-center gap-2 whitespace-nowrap rounded-lg border border-line bg-card px-3 text-xs transition-colors hover:border-line-strong hover:bg-raised"
+            className="flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-line bg-card px-2 text-[11px] transition-colors hover:border-line-strong hover:bg-raised sm:gap-2 sm:px-3 sm:text-xs"
           >
             <span className="font-mono font-medium text-ink">
               {loading ? (
-                <span className="inline-block h-3.5 w-16 animate-pulse rounded bg-white/[0.1] align-middle" aria-label="Loading balance" />
+                <span className="inline-block h-3.5 w-14 animate-pulse rounded bg-white/[0.1] align-middle sm:w-16" aria-label="Loading balance" />
               ) : (
                 formatTao(wallet.freeTao)
               )}
             </span>
-            <span className="h-3.5 w-px bg-line" aria-hidden="true" />
+            <span className="hidden h-3.5 w-px bg-line sm:block" aria-hidden="true" />
             <span className="hidden font-mono text-muted sm:inline">
               {wallet.mode === 'local' ? wallet.address : 'Sandbox'}
             </span>
