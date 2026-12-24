@@ -42,7 +42,7 @@ export default function TwapRouter(props: Props) {
   const { state, side, network = 'testnet', trade, onNetworkChange, onNavigate } = { ...args, ...props }
   const { loading, subnets, wallet, currentBlock, submitTwap } = useTaoRoute()
   const [status, setStatus] = useState(state as OrderState)
-  const initialNetuid = subnetFromUrl() ?? trade?.netuid ?? readLastNetuid() ?? exampleTrade.netuid
+  const initialNetuid = subnetFromUrl() ?? readLastNetuid() ?? trade?.netuid ?? exampleTrade.netuid
   const initialSide = (trade?.side ?? side) as Order['side']
   const initialMax =
     initialSide === 'stake' ? wallet.freeTao : (wallet.stakedByNetuid[initialNetuid] ?? 0)

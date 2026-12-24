@@ -4,13 +4,11 @@ import { Check, Copy, HardDrive, Plus, ShieldCheck, Terminal, X } from 'lucide-r
 
 import { useTaoRoute } from '../../context/TaoRouteContext'
 import { cn } from '../../lib/cn'
-import type { Navigate } from '../../types/routes'
 import { Button } from '../ui/Button'
 
 type Props = {
   open: boolean
   onClose: () => void
-  onNavigate?: Navigate
 }
 
 export function WalletModal({ open, onClose }: Props) {

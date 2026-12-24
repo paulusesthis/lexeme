@@ -24,22 +24,27 @@ const SEGMENT_COLORS = [
 export default function Portfolio({ network = 'testnet', onNetworkChange, onNavigate }: AppScreenProps) {
   const { loading, wallet, getSubnet } = useTaoRoute()
 
-  const positions = Object.entries(wallet.stakedByNetuid)
+  const rawPositions = Object.entries(wallet.stakedByNetuid)
     .map(([k, v]) => {
       const netuid = Number(k)
       const amountTao = Number(v)
       const subnet = getSubnet(netuid)
       const estAlpha = subnet.alphaPrice > 0 ? amountTao / subnet.alphaPrice : 0
-      const sharePct = wallet.stakedTao > 0 ? (amountTao / wallet.stakedTao) * 100 : 0
-      return { netuid, amountTao, subnet, estAlpha, sharePct }
+      return { netuid, amountTao, subnet, estAlpha }
     })
     .filter((pos) => Number.isFinite(pos.netuid) && pos.amountTao >= 0.005)
     .sort((a, b) => b.amountTao - a.amountTao)
 
+  const visibleStakedTao = rawPositions.reduce((sum, pos) => sum + pos.amountTao, 0)
+  const positions = rawPositions.map((pos) => ({
+    ...pos,
+    sharePct: visibleStakedTao > 0 ? (pos.amountTao / visibleStakedTao) * 100 : 0,
+  }))
+
   const totalValueTao = wallet.freeTao + wallet.stakedTao
   const weightedNetApy =
-    wallet.stakedTao > 0
-      ? positions.reduce((sum, pos) => sum + pos.subnet.netApy * (pos.amountTao / wallet.stakedTao), 0)
+    visibleStakedTao > 0
+      ? positions.reduce((sum, pos) => sum + pos.subnet.netApy * (pos.amountTao / visibleStakedTao), 0)
       : 0
 
   return (
@@ -89,11 +94,23 @@ export default function Portfolio({ network = 'testnet', onNetworkChange, onNavi
       <Card className="mt-6">
         <CardHeader title="Staked Positions">
           <span className="font-mono text-xs text-muted">
-            {positions.length} {positions.length === 1 ? 'subnet' : 'subnets'}
+            {loading ? 'Loading…' : `${positions.length} ${positions.length === 1 ? 'subnet' : 'subnets'}`}
           </span>
         </CardHeader>
 
-        {positions.length > 0 ? (
+        {loading ? (
+          <div className="divide-y divide-line px-4 sm:px-5" aria-label="Loading staked positions">
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="flex items-center justify-between gap-4 py-4">
+                <div className="flex items-center gap-3">
+                  <span className="h-6 w-12 animate-pulse rounded-md bg-white/[0.08]" />
+                  <span className="h-4 w-24 animate-pulse rounded bg-white/[0.06]" />
+                </div>
+                <span className="h-4 w-20 animate-pulse rounded bg-white/[0.08]" />
+              </div>
+            ))}
+          </div>
+        ) : positions.length > 0 ? (
           <>
             {/* Desktop table */}
             <Table className="hidden lg:table">
@@ -212,7 +229,7 @@ export default function Portfolio({ network = 'testnet', onNetworkChange, onNavi
                     </div>
                     <div>
                       <dt className="text-[11px] text-muted">Net APY</dt>
-                      <dd className="mt-0.5 font-mono text-[12.5px] text-positive">
+                      <dd className="mt-0.5 font-mono text-[12.5px] text-ink">
                         {pos.subnet.netApy.toFixed(1)}%
                       </dd>
                     </div>

@@ -89,6 +89,12 @@ export default function App() {
         side: nextTrade.side,
         watcherKind: nextTrade.watcherKind,
       }))
+    } else {
+      setTrade((current) =>
+        current.side !== undefined || current.watcherKind !== undefined
+          ? { netuid: current.netuid, amountTao: current.amountTao }
+          : current
+      )
     }
     routerNavigate(next)
     if (window.scrollY > 0) window.scrollTo({ top: 0, behavior: 'smooth' })

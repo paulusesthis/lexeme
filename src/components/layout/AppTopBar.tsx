@@ -145,7 +145,7 @@ export function AppTopBar({ route, network, onNetworkChange, onNavigate }: Props
         </div>
       </motion.div>
 
-      <WalletModal open={walletOpen} onClose={() => setWalletOpen(false)} onNavigate={onNavigate} />
+      <WalletModal open={walletOpen} onClose={() => setWalletOpen(false)} />
 
       {/* Compact scrollable sub-nav only on screens below xl */}
       <nav aria-label="App pages mobile" className="border-t border-line/60 xl:hidden">
