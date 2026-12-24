@@ -57,8 +57,8 @@ export default function LimitOrders(props: Props) {
     >
       <div className="flex flex-col gap-6">
         <CreateWatcher
-          key={orderType}
-          initialKind={orderType as WatcherKind}
+          key={`${trade?.watcherKind ?? orderType}-${trade?.netuid ?? ''}`}
+          initialKind={(trade?.watcherKind ?? orderType) as WatcherKind}
           trade={trade}
           network={network}
           onCreate={(draft) => {

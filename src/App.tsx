@@ -9,6 +9,7 @@ import JobsLogs from './pages/jobs-logs'
 import Landing from './pages/landing'
 import LimitOrders from './pages/limit-orders'
 import PoolExplorer from './pages/pool-explorer'
+import Portfolio from './pages/portfolio'
 import Rebalancer from './pages/rebalancer'
 import TwapRouter from './pages/twap-router'
 import { appPages, type AppRoute, type AppScreenProps, type Navigate, type TradeDraft } from './types/routes'
@@ -42,6 +43,7 @@ function AppWorkspace({ appProps }: { appProps: AppScreenProps }) {
           <RouterRoute path="twap" element={<TwapRouter {...appProps} />} />
           <RouterRoute path="limits" element={<LimitOrders {...appProps} />} />
           <RouterRoute path="rebalancer" element={<Rebalancer {...appProps} />} />
+          <RouterRoute path="portfolio" element={<Portfolio {...appProps} />} />
           <RouterRoute path="jobs" element={<JobsLogs {...appProps} />} />
           <RouterRoute path="*" element={<RouterNavigate to="/app/pools" replace />} />
         </Routes>
@@ -81,7 +83,12 @@ export default function App() {
           // Ignore storage errors
         }
       }
-      setTrade((current) => ({ ...current, ...nextTrade }))
+      setTrade((current) => ({
+        netuid: nextTrade.netuid ?? current.netuid,
+        amountTao: nextTrade.amountTao ?? current.amountTao,
+        side: nextTrade.side,
+        watcherKind: nextTrade.watcherKind,
+      }))
     }
     routerNavigate(next)
     if (window.scrollY > 0) window.scrollTo({ top: 0, behavior: 'smooth' })

@@ -1,13 +1,11 @@
 import React, { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { ArrowUpRight, Check, Copy, HardDrive, Plus, ShieldCheck, Terminal, X } from 'lucide-react'
+import { Check, Copy, HardDrive, Plus, ShieldCheck, Terminal, X } from 'lucide-react'
 
 import { useTaoRoute } from '../../context/TaoRouteContext'
 import { cn } from '../../lib/cn'
-import { formatTao } from '../../lib/format'
 import type { Navigate } from '../../types/routes'
 import { Button } from '../ui/Button'
-import { SubnetName } from '../ui/SubnetName'
 
 type Props = {
   open: boolean
@@ -15,16 +13,11 @@ type Props = {
   onNavigate?: Navigate
 }
 
-export function WalletModal({ open, onClose, onNavigate }: Props) {
+export function WalletModal({ open, onClose }: Props) {
   const { wallet, network, selectWallet, topupSandbox } = useTaoRoute()
   const [copied, setCopied] = useState(false)
   const [addedFlash, setAddedFlash] = useState(false)
   const [busy, setBusy] = useState(false)
-
-  const stakedPositions = Object.entries(wallet.stakedByNetuid)
-    .map(([k, v]) => ({ netuid: Number(k), amountTao: Number(v) }))
-    .filter((pos) => Number.isFinite(pos.netuid) && pos.amountTao >= 0.005)
-    .sort((a, b) => b.amountTao - a.amountTao)
 
   useEffect(() => {
     if (!open) return
@@ -111,48 +104,6 @@ export function WalletModal({ open, onClose, onNavigate }: Props) {
                   {copied ? 'Copied' : 'Copy'}
                 </button>
               </div>
-            </div>
-          )}
-
-          {/* Staked Positions across Subnets */}
-          {stakedPositions.length > 0 && (
-            <div className="rounded-xl border border-line bg-canvas p-3.5">
-              <div className="mb-2.5 flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-semibold text-ink">Staked Positions</span>
-                  <span className="rounded-md bg-white/[0.06] px-1.5 py-0.5 font-mono text-[11px] text-muted">
-                    {stakedPositions.length}
-                  </span>
-                </div>
-                <span className="font-mono text-xs font-medium text-ink">{formatTao(wallet.stakedTao)} total</span>
-              </div>
-              <ul className="flex max-h-40 flex-col gap-1.5 overflow-y-auto">
-                {stakedPositions.map(({ netuid, amountTao }) => {
-                  const sharePct = wallet.stakedTao > 0 ? (amountTao / wallet.stakedTao) * 100 : 0
-                  return (
-                    <li key={netuid}>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onNavigate?.('/app/twap', { netuid, amountTao })
-                          onClose()
-                        }}
-                        className="group flex w-full items-center justify-between gap-3 rounded-lg border border-white/[0.05] bg-raised/70 px-3 py-2 text-left text-xs transition-colors hover:border-line-strong hover:bg-raised"
-                      >
-                        <SubnetName netuid={netuid} className="text-xs" />
-                        <div className="flex items-center gap-2.5">
-                          <span className="font-mono text-[11px] text-muted">{sharePct.toFixed(0)}%</span>
-                          <span className="font-mono font-medium text-ink">{formatTao(amountTao)}</span>
-                          <ArrowUpRight
-                            className="size-3.5 text-muted transition-colors group-hover:text-[#93c5fd]"
-                            aria-hidden="true"
-                          />
-                        </div>
-                      </button>
-                    </li>
-                  )
-                })}
-              </ul>
             </div>
           )}
 

@@ -10,7 +10,7 @@ import { LimitsPreview } from './LimitsPreview'
 import { PoolsPreview } from './PoolsPreview'
 import { RebalancerPreview } from './RebalancerPreview'
 import { TwapPreview } from './TwapPreview'
-import { landingPages } from './landingPages'
+import { landingPages, type LandingShowcaseRoute } from './landingPages'
 
 type Props = {
   tab: AppRoute
@@ -126,8 +126,10 @@ export function Showcase({ tab, onTabChange, onNavigate }: Props) {
 
 const slug = (route: AppRoute) => route.replace('/app/', '')
 
-const panels: Record<AppRoute, { title: string; link: string; Preview: React.ComponentType<{ onNavigate?: Navigate }> }> =
-  {
+const panels: Record<
+  LandingShowcaseRoute,
+  { title: string; link: string; Preview: React.ComponentType<{ onNavigate?: Navigate }> }
+> = {
     '/app/pools': { title: 'Subnet pools, quoted at 50 TAO', link: 'All pools', Preview: PoolsPreview },
     '/app/twap': { title: 'Stake 50 TAO into SN1 Apex', link: 'Open router', Preview: TwapPreview },
     '/app/limits': { title: 'Active price watchers', link: 'All watchers', Preview: LimitsPreview },
