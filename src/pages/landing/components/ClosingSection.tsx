@@ -4,7 +4,6 @@ import { motion } from 'framer-motion'
 import { Button } from '../../../components/ui/Button'
 import { Logo } from '../../../components/ui/Logo'
 import { Reveal } from '../../../components/ui/Motion'
-import { Pill } from '../../../components/ui/Pill'
 import { useTaoRoute } from '../../../context/TaoRouteContext'
 import { githubUrl } from '../../../data/mockData'
 import type { Navigate } from '../../../types/routes'
@@ -66,25 +65,102 @@ export function ClosingSection({ onNavigate }: { onNavigate?: Navigate }) {
 
       <DotMatrixBanner />
 
-      <footer className="border-t border-line px-4 sm:px-6">
-        <div className="mx-auto flex max-w-[1200px] flex-col items-center gap-x-8 gap-y-4 py-6 text-[13px] text-muted lg:h-16 lg:flex-row lg:py-0">
-          <Logo onClick={() => onNavigate?.('/')} />
-          <Pill tone={chainConnected ? 'positive' : 'neutral'} dot>
-            {chainConnected ? 'Subtensor Connected' : backendOnline ? 'Local Engine' : 'Offline'}
-          </Pill>
-          <nav aria-label="Footer" className="flex flex-wrap justify-center gap-x-6 gap-y-1">
-            {landingPages.slice(0, 4).map((page) => (
-              <button
-                key={page.route}
-                type="button"
-                onClick={() => onNavigate?.(page.route)}
-                className="h-8 whitespace-nowrap transition-[color] duration-150 ease-out hover:text-ink"
-              >
-                {page.label}
-              </button>
-            ))}
-          </nav>
-          <p className="lg:ml-auto">© 2026 Lexeme</p>
+      <footer className="border-t border-white/[0.06] bg-canvas px-4 sm:px-6">
+        <div className="mx-auto max-w-[1200px] py-12 lg:py-14">
+          <div className="grid grid-cols-1 gap-10 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)]">
+            {/* Brand + live status */}
+            <div className="flex flex-col items-start gap-3">
+              <Logo onClick={() => onNavigate?.('/')} />
+              <p className="max-w-[300px] text-xs leading-relaxed text-muted">
+                Non-custodial execution router for Bittensor dTAO. Slice stakes, automate price triggers, and rebalance locally.
+              </p>
+              <div className="mt-1 inline-flex items-center gap-2 text-xs">
+                <span
+                  className={
+                    chainConnected
+                      ? 'size-1.5 rounded-full bg-positive shadow-[0_0_8px_#5fd08d]'
+                      : backendOnline
+                        ? 'size-1.5 rounded-full bg-white/50'
+                        : 'size-1.5 rounded-full bg-white/20'
+                  }
+                  aria-hidden="true"
+                />
+                <span className={chainConnected ? 'text-positive' : 'text-muted'}>
+                  {chainConnected ? 'Subtensor Connected' : backendOnline ? 'Local Engine' : 'Offline'}
+                </span>
+              </div>
+            </div>
+
+            {/* Terminal pages */}
+            <div>
+              <h3 className="text-xs font-semibold uppercase tracking-[0.08em] text-ink/90">Terminal</h3>
+              <ul className="mt-3.5 flex flex-col gap-2.5 text-[13px] text-muted">
+                {landingPages.map((page) => (
+                  <li key={page.route}>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate?.(page.route)}
+                      className="transition-colors duration-150 hover:text-ink"
+                    >
+                      {page.label}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            {/* Ecosystem & Docs links */}
+            <div>
+              <h3 className="text-xs font-semibold uppercase tracking-[0.08em] text-ink/90">Resources</h3>
+              <ul className="mt-3.5 flex flex-col gap-2.5 text-[13px] text-muted">
+                <li>
+                  <a
+                    href={githubUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="transition-colors duration-150 hover:text-ink"
+                  >
+                    GitHub Repository
+                  </a>
+                </li>
+                <li>
+                  <a
+                    href="https://www.youtube.com/watch?v=VfdHOmC1_KE"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="transition-colors duration-150 hover:text-ink"
+                  >
+                    Product Demo
+                  </a>
+                </li>
+                <li>
+                  <a
+                    href="https://taoswap.org/testnet-faucet"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="transition-colors duration-150 hover:text-ink"
+                  >
+                    Testnet Faucet
+                  </a>
+                </li>
+                <li>
+                  <a
+                    href="https://docs.learnbittensor.org/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="transition-colors duration-150 hover:text-ink"
+                  >
+                    Bittensor Docs
+                  </a>
+                </li>
+              </ul>
+            </div>
+          </div>
+
+          <div className="mt-10 flex flex-col items-center justify-between gap-3 border-t border-white/[0.06] pt-6 text-xs text-muted sm:flex-row">
+            <p>© 2026 Lexeme. All rights reserved.</p>
+            <p className="text-muted/80">Non-custodial · Local SR25519 signing</p>
+          </div>
         </div>
       </footer>
     </section>

@@ -4,6 +4,8 @@
 
 Lexeme is a local-first execution terminal, CLI, and Python SDK built specifically for Bittensor's **Dynamic TAO (dTAO)** subnet AMM pools. It lets delegators, validators, and subnet treasury operators move size across subnets with minimal price impact while keeping full custody of their coldkey.
 
+**[Watch the Product Demo Video](https://www.youtube.com/watch?v=VfdHOmC1_KE)**
+
 ![Lexeme Landing Terminal](docs/images/landing.png)
 
 ---
@@ -73,7 +75,7 @@ Under Bittensor dTAO, every subnet operates a constant-product AMM pool (`Subnet
 
 ### 1. Clone the repository
 ```bash
-git clone <YOUR_GITHUB_REPO_URL>
+git clone https://github.com/paulusesthis/lexeme.git
 cd lexeme
 ```
 

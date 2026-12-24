@@ -98,7 +98,7 @@ export const exampleTrade = {
 // ---------------------------------------------------------------- Landing
 
 /** Placeholder until the repository is public. */
-export const githubUrl = 'https://github.com'
+export const githubUrl = 'https://github.com/paulusesthis/lexeme'
 
 export type InstallTarget = 'cli' | 'sdk'
 
