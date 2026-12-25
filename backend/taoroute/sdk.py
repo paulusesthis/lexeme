@@ -25,6 +25,16 @@ from .storage import Storage
 from .subtensor_client import SubtensorClient
 
 
+def _close_loop(loop: asyncio.AbstractEventLoop) -> None:
+    """End the open chain connections first, or Python prints "Task was destroyed" when a script finishes."""
+    tasks = asyncio.all_tasks(loop)
+    for task in tasks:
+        task.cancel()
+    if tasks:
+        loop.run_until_complete(asyncio.gather(*tasks, return_exceptions=True))
+    loop.close()
+
+
 class Router:
     """
     High-level Python SDK for Lexeme.
@@ -55,7 +65,7 @@ class Router:
         self.engine = ExecutionEngine(self.client, self.storage)
         # One loop for the Router's lifetime: the client's sockets and locks belong to the loop that made them.
         self._loop = asyncio.new_event_loop()
-        weakref.finalize(self, self._loop.close)
+        weakref.finalize(self, _close_loop, self._loop)
 
     def _run(self, coro):
         return self._loop.run_until_complete(coro)
