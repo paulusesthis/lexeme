@@ -2,7 +2,7 @@ import React, { useState } from 'react'
 import { ArrowDown, ArrowUp } from 'lucide-react'
 
 import { Button } from '../../../components/ui/Button'
-import { SavePill } from '../../../components/ui/Pill'
+import { LockedPill, SavePill } from '../../../components/ui/Pill'
 import { SubnetLogo } from '../../../components/ui/SubnetLogo'
 import { SubnetName } from '../../../components/ui/SubnetName'
 import { Table, Td, Th, Tr } from '../../../components/ui/Table'
@@ -19,6 +19,8 @@ type Props = {
   onTrade: (netuid: number) => void
   /** Show this many rows. Sorting still considers them all. */
   limit?: number
+  /** Keep this subnet on top, because it was searched for by number. */
+  pinned?: number | null
   /** Rows from this one on have just been revealed, so they ease in. */
   enterFrom?: number
   /** Line up with the page edge, for use outside a Card. */
@@ -26,9 +28,12 @@ type Props = {
 }
 
 /** What one trade size costs in each pool, sent at once and in slices. Red only where slicing would help. */
-export function PoolTable({ pools, amountTao, onTrade, limit, enterFrom, flush }: Props) {
+export function PoolTable({ pools, amountTao, onTrade, limit, pinned, enterFrom, flush }: Props) {
   const [sort, setSort] = useState<{ key: SortKey; descending: boolean } | null>(null)
   const sorted = [...pools].sort((a, b) => {
+    if ((a.subnet.netuid === pinned) !== (b.subnet.netuid === pinned)) return a.subnet.netuid === pinned ? -1 : 1
+    // Locked subnets are here to be found, not compared, so they stay below the rest.
+    if (isLocked(a) !== isLocked(b)) return isLocked(a) ? 1 : -1
     if (!sort) return bestSavingFirst(a, b)
     const [x, y] = [sortValue[sort.key](a), sortValue[sort.key](b)]
     // Unknown values stay at the bottom either way.
@@ -78,14 +83,15 @@ export function PoolTable({ pools, amountTao, onTrade, limit, enterFrom, flush }
       <tbody>
         {sorted.slice(0, limit).map(({ subnet, quote }, i) => {
           const entering = enterFrom !== undefined && i >= enterFrom
+          const locked = isLocked({ subnet, quote })
           const atOnce = lost(quote.instantPct, amountTao)
           const sliced = lost(quote.twapPct, amountTao)
           const atOnceTone = hasSaving(quote.savedPct) ? 'text-negative' : 'text-ink'
           return (
             <Tr
               key={subnet.netuid}
-              onClick={() => onTrade(subnet.netuid)}
-              className={entering ? 'lx-row-in' : undefined}
+              onClick={locked ? undefined : () => onTrade(subnet.netuid)}
+              className={cn(entering && 'lx-row-in', locked && '[&_td]:text-muted')}
               // Only the first screenful is staggered. Nobody waits on rows they cannot see.
               style={entering ? ({ '--i': Math.min(i - enterFrom, 14) } as React.CSSProperties) : undefined}
             >
@@ -99,7 +105,7 @@ export function PoolTable({ pools, amountTao, onTrade, limit, enterFrom, flush }
                   </span>
                   <span className="flex items-center gap-2">
                     {subnet.name && <span className="text-[13px] text-muted lg:hidden">SN{subnet.netuid}</span>}
-                    <SavePill pct={quote.savedPct} />
+                    {locked ? <LockedPill /> : <SavePill pct={quote.savedPct} />}
                   </span>
                 </span>
               </Td>
@@ -114,16 +120,17 @@ export function PoolTable({ pools, amountTao, onTrade, limit, enterFrom, flush }
               </Td>
               <Td numeric>{formatPct(subnet.netApy)}</Td>
               <Td numeric className={cn(flush && 'max-sm:pr-0')}>
-                <span className={atOnceTone}>{formatNumber(atOnce, 2)}</span>
-                <span className="block text-[13px] text-muted sm:hidden">
-                  {formatNumber(sliced, 2)} in slices
-                </span>
+                {locked ? '—' : <span className={atOnceTone}>{formatNumber(atOnce, 2)}</span>}
+                {!locked && (
+                  <span className="block text-[13px] text-muted sm:hidden">{formatNumber(sliced, 2)} in slices</span>
+                )}
               </Td>
               <Td numeric className={cn('max-sm:hidden', flush && 'max-md:pr-0')}>
-                {formatNumber(sliced, 2)}
+                {locked ? '—' : formatNumber(sliced, 2)}
               </Td>
               <Td className="w-24 text-right max-md:hidden">
-                <Button
+                {!locked && (
+                  <Button
                   size="sm"
                   aria-label={`Trade ${subnetLabel(subnet)}`}
                   onClick={(event) => {
@@ -132,7 +139,8 @@ export function PoolTable({ pools, amountTao, onTrade, limit, enterFrom, flush }
                   }}
                 >
                   Trade
-                </Button>
+                  </Button>
+                )}
               </Td>
             </Tr>
           )
@@ -158,6 +166,8 @@ export function bestSavingFirst(a: Pool, b: Pool) {
     (rank(a) === 0 ? b.quote.savedPct - a.quote.savedPct : b.subnet.liquidityTao - a.subnet.liquidityTao)
   )
 }
+
+const isLocked = ({ subnet }: Pool) => subnet.stakingOpen === false
 
 const lost = (pct: number, amountTao: number) => (amountTao * pct) / 100
 

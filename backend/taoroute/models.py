@@ -16,6 +16,7 @@ TradeDirection = Literal["stake", "unstake"]
 class SubnetPool(BaseModel):
     netuid: int
     name: str = ""  # Set on-chain by the subnet's owner. Many have none.
+    stakingOpen: bool = True  # False until the subnet is opened for staking. Listed, never traded.
     logoUrl: str = ""  # Likewise. Checked to be a public https address, but not that it works.
     alphaPrice: float
     # None means "not known", never zero.

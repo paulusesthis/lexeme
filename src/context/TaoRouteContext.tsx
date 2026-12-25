@@ -91,7 +91,10 @@ type TaoRouteContextValue = {
   offline: boolean
   chainConnected: boolean
   currentBlock: number
+  /** Every subnet that can be traded. */
   subnets: Subnet[]
+  /** Subnets not open for staking. For looking up, never for trading. */
+  lockedSubnets: Subnet[]
   getSubnet: (netuid: number) => Subnet
   wallet: WalletResponse
   jobs: Job[]
@@ -305,7 +308,11 @@ export function TaoRouteProvider({
   // Right after switching, the last network's data is still here. Never show it under the new network's name.
   const current = dataNetwork === network
   const loading = loadingData || !current || !hasData
-  const subnets = current ? subnetData : NO_SUBNETS
+  const allSubnets = current ? subnetData : NO_SUBNETS
+  const [subnets, lockedSubnets] = useMemo(
+    () => [allSubnets.filter((s) => s.stakingOpen !== false), allSubnets.filter((s) => s.stakingOpen === false)],
+    [allSubnets]
+  )
   const jobs = current ? jobData : NO_JOBS
   const watchers = current ? watcherData : NO_WATCHERS
   const wallet = useMemo(
@@ -315,11 +322,11 @@ export function TaoRouteProvider({
 
   const getSubnet = useCallback(
     (netuid: number): Subnet => {
-      const found = subnets.find((s) => s.netuid === netuid)
+      const found = allSubnets.find((s) => s.netuid === netuid)
       // Not loaded, or not open for trading. Zeros and blanks, never made-up figures.
       return found ?? { netuid, name: '', alphaPrice: 0, change24h: null, liquidityTao: 0, rawApy: null, netApy: null }
     },
-    [subnets]
+    [allSubnets]
   )
 
   /** Say what went wrong, then reload so nothing on screen claims a change that did not happen. */
@@ -455,6 +462,7 @@ export function TaoRouteProvider({
         chainConnected,
         currentBlock,
         subnets,
+        lockedSubnets,
         getSubnet,
         wallet,
         jobs,

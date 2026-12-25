@@ -26,7 +26,7 @@ Under Bittensor dTAO, every subnet operates a constant-product AMM pool (`Subnet
 ## Key Features
 
 ### 1. Live Pool Explorer (`Finney` & `Testnet`)
-- Lists every subnet open for staking, with the name and logo its owner set on-chain. New and renamed subnets appear by themselves.
+- Lists every subnet open for staking, with the name and logo its owner set on-chain. New and renamed subnets appear by themselves. Subnets not open for staking are listed as locked.
 - Queries live `SubtensorModule::SubnetTAO` and `SubtensorModule::SubnetAlphaIn` storage directly via pure-Python Substrate `Twox128` + `Blake2b128Concat` RPC calls over persistent pooled WebSockets.
 - Displays live Alpha spot price, TAO liquidity depth, Net APY from the dividends validators were paid in the latest epoch (after their take), 24h price change, and real-time **Instant vs. TWAP** price impact and TAO saved for any trade size.
 

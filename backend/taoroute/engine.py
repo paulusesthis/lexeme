@@ -530,9 +530,9 @@ class ExecutionEngine:
         if not req.dryRun:
             require_live_allowed(req.network)
         self._limit_demo(wallet_key)
+        # Better to refuse now than when the price finally gets there.
+        quote = await self.get_quote(req.network, req.netuid, req.amountTao, req.maxSlippagePct)
         if req.executionMode == "twap":
-            # Better to refuse now than when the price finally gets there.
-            quote = await self.get_quote(req.network, req.netuid, req.amountTao, req.maxSlippagePct)
             require_slices(quote.slices)
         watcher = Watcher(
             id=self.storage.next_watcher_id(),
@@ -577,7 +577,7 @@ class ExecutionEngine:
             totalStakedTao=wallet.stakedTao,
             activeJobs=active_jobs,
             slippageSaved30dTao=round(saved_tao, 2),
-            activeSubnets=len(pools),
+            activeSubnets=sum(p.stakingOpen for p in pools),
             currentBlock=status.currentBlock,
             network=network,
             connected=status.connected,

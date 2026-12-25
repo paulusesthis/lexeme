@@ -192,10 +192,11 @@ async def paged_keys(call: Callable[[str, list[Any]], Awaitable[Any]], prefix: s
 
 
 class SubnetIdentity(NamedTuple):
-    """What a subnet's owner says about it on-chain. Either part may be empty."""
+    """What a subnet's owner says about it on-chain, either of which may be empty, and whether it takes stake."""
 
     name: str = ""
     logo_url: str = ""
+    open: bool = True
 
 
 def decode_subnet_identity(hex_str: Optional[str]) -> SubnetIdentity:
@@ -743,7 +744,8 @@ class SubtensorClient:
         self, network: NetworkId, max_age: float = 15.0, only: Optional[set[int]] = None
     ) -> dict[int, SubnetPool]:
         """
-        Pools by netuid, read from the chain. Anything that trades must use this, not get_pools.
+        Pools open for staking, by netuid, read from the chain. Anything that trades must use this, not
+        get_pools, which also lists locked subnets and falls back to sample prices.
         `only` names the pools needed, so a slice can re-check its price without reading them all.
         """
         cached = self._cache_pools.get(network)
@@ -751,11 +753,11 @@ class SubtensorClient:
             fresh = await self._fetch_live_pools_rpc(network, only)
             if fresh:
                 self._connected[network] = True
-                return {p.netuid: p for p in fresh}
+                return {p.netuid: p for p in fresh if p.stakingOpen}
         pools = await self.get_pools(network, max_age=max_age)
         if any(p.source != "live" for p in pools):
             raise ChainUnavailable("Live pool prices are unavailable, so nothing can be traded right now.")
-        return {p.netuid: p for p in pools}
+        return {p.netuid: p for p in pools if p.stakingOpen}
 
     async def get_pools(self, network: NetworkId = "finney", max_age: float = 15.0) -> list[SubnetPool]:
         now = time.time()
@@ -857,7 +859,7 @@ class SubtensorClient:
         Stake-weighted yield across each subnet's validators, from the dividends the chain
         paid in its latest epoch, compounded over a year. Measured in Alpha, not TAO.
         """
-        subnets = await self._tradable_subnets(network)
+        subnets = await self._subnets(network)
         stake_prefix, take_prefix = storage_prefix("TotalHotkeyAlpha"), storage_prefix("Delegates")
         async with self._side_connection(ENDPOINTS[network]) as call:
             # Keys are prefix + netuid (2 bytes) + hashed hotkey (48 bytes).
@@ -894,7 +896,7 @@ class SubtensorClient:
         return yields
 
     async def _fetch_prices_24h_ago(self, network: NetworkId) -> dict[int, dict[str, float]]:
-        subnets = await self._tradable_subnets(network)
+        subnets = await self._subnets(network)
         block = await self.get_live_block(network) - BLOCKS_PER_DAY
         keys = {n: reserve_keys(n) for n in subnets}
         async with self._side_connection(HISTORY_ENDPOINTS[network]) as call:
@@ -910,9 +912,10 @@ class SubtensorClient:
 
     # ---------- Subnets and pools ----------
 
-    async def _tradable_subnets(self, network: NetworkId) -> dict[int, SubnetIdentity]:
+    async def _subnets(self, network: NetworkId) -> dict[int, SubnetIdentity]:
         """
-        Every subnet open for staking, with the name and logo its owner set on-chain, if any.
+        Every subnet with an Alpha pool, including those not open for staking, with the name and
+        logo its owner set on-chain, if any.
         Names and membership change rarely, so this is read far less often than prices.
         """
         cached = self._cache_subnets.get(network)
@@ -923,7 +926,7 @@ class SubtensorClient:
             return (await self._rpc_batch(network, [(method, params)]))[0]
 
         try:
-            netuids = [netuid_from_hex(k[-4:]) for k in await paged_keys(call, storage_prefix("SubtokenEnabled"))]
+            netuids = [netuid_from_hex(k[-4:]) for k in await paged_keys(call, storage_prefix("NetworksAdded"))]
             keys = {
                 n: (
                     storage_key_u16_identity("SubtensorModule", "SubtokenEnabled", n),
@@ -935,10 +938,10 @@ class SubtensorClient:
             result = await call("state_queryStorageAt", [[k for group in keys.values() for k in group]])
             values = dict(result[0]["changes"])
             subnets = {
-                n: decode_subnet_identity(values.get(identity))
+                n: decode_subnet_identity(values.get(identity))._replace(open=bool(decode_uint_le(values.get(enabled))))
                 for n, (enabled, mechanism, identity) in sorted(keys.items())
                 # Mechanism 1 is a subnet with its own Alpha pool. Root and stable subnets have none.
-                if n != 0 and decode_uint_le(values.get(enabled)) and decode_uint_le(values.get(mechanism)) == 1
+                if n != 0 and decode_uint_le(values.get(mechanism)) == 1
             }
         except Exception:
             if cached:
@@ -948,9 +951,9 @@ class SubtensorClient:
         return subnets
 
     async def _fetch_live_pools_rpc(self, network: NetworkId, only: Optional[set[int]] = None) -> list[SubnetPool]:
-        """Current reserves of every tradable subnet, or just those in `only`."""
+        """Current reserves of every subnet, or just those in `only`. Some may not be open for staking."""
         try:
-            subnets = await self._tradable_subnets(network)
+            subnets = await self._subnets(network)
             keys = {n: reserve_keys(n) for n in subnets if only is None or n in only}
             header, result = await self._rpc_batch(
                 network,
@@ -969,7 +972,8 @@ class SubtensorClient:
         reserves = {}
         for netuid, (tao_key, alpha_key) in keys.items():
             tao, alpha = decode_u64_le(values.get(tao_key)) or 0, decode_u64_le(values.get(alpha_key)) or 0
-            if tao >= MIN_POOL_TAO * RAO and alpha > 0:
+            # A locked subnet is only ever looked up, so even a tiny pool is worth listing.
+            if tao >= (MIN_POOL_TAO * RAO if subnets[netuid].open else 1) and alpha > 0:
                 reserves[netuid] = (tao / RAO, alpha / RAO)
         total_tao = sum(tao for tao, _ in reserves.values())
         return [
@@ -977,6 +981,7 @@ class SubtensorClient:
                 netuid=netuid,
                 name=subnets[netuid].name,
                 logoUrl=subnets[netuid].logo_url,
+                stakingOpen=subnets[netuid].open,
                 alphaPrice=round(tao / alpha, 9),
                 liquidityTao=round(tao, 2),
                 alphaReserve=round(alpha, 2),

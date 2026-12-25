@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { Search } from 'lucide-react'
 
 import { AppShell } from '../../components/layout/AppShell'
-import { matchesSubnet } from '../../components/trade/SubnetPicker'
+import { exactNetuid, matchesSubnet } from '../../components/trade/SubnetPicker'
 import { Button } from '../../components/ui/Button'
 import { Input } from '../../components/ui/Field'
 import { LogoInterlude } from '../../components/ui/LogoLoader'
@@ -22,7 +22,7 @@ const PAGE = 25
 /** Route: /app/pools */
 export default function PoolExplorer(props: Props) {
   const { network, onNetworkChange, onNavigate, trade, search } = { network: 'testnet' as const, ...args, ...props }
-  const { loading, refreshAll, subnets, currentBlock, chainConnected, backendOnline } = useTaoRoute()
+  const { loading, refreshAll, subnets, lockedSubnets, currentBlock, chainConnected, backendOnline } = useTaoRoute()
   const [query, setQuery] = useState(search)
   const [limit, setLimit] = useState(PAGE)
   // Rows from this one on have just appeared and ease in. Null once they have settled.
@@ -54,7 +54,8 @@ export default function PoolExplorer(props: Props) {
   }
 
   const amountTao = Number.parseFloat(size) || 0
-  const pools = subnets
+  const all = [...subnets, ...lockedSubnets]
+  const pools = all
     .filter((subnet) => matchesSubnet(subnet, query))
     .map((subnet) => ({ subnet, quote: quoteTrade(subnet.liquidityTao, amountTao) }))
 
@@ -124,6 +125,7 @@ export default function PoolExplorer(props: Props) {
               amountTao={amountTao}
               onTrade={routeTwap}
               limit={limit}
+              pinned={exactNetuid(query)}
               enterFrom={enterFrom ?? undefined}
               flush
             />
@@ -157,10 +159,10 @@ export default function PoolExplorer(props: Props) {
         <p className="mt-5 text-[13px] leading-relaxed text-faint" aria-live="polite">
           {pools.length > limit
             ? `Showing ${limit} of ${pools.length} subnets`
-            : pools.length === subnets.length
-              ? `${subnets.length} subnets`
-              : `${pools.length} of ${subnets.length} subnets`}
-          .
+            : pools.length === all.length
+              ? `${all.length} subnets`
+              : `${pools.length} of ${all.length} subnets`}
+          {lockedSubnets.length > 0 && `, ${lockedSubnets.length} not open for staking`}.
           Amounts are in TAO.{' '}
           {backendOnline && chainConnected ? `Live at block ${formatBlock(currentBlock)}.` : 'Prices are not live.'} Net APY
           is a subnet’s average after validator take.

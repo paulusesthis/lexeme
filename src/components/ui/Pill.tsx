@@ -1,4 +1,5 @@
 import React from 'react'
+import { Lock } from 'lucide-react'
 
 import { cn } from '../../lib/cn'
 import { hasSaving } from '../../lib/trade'
@@ -32,6 +33,16 @@ export function SavePill({ pct, className }: { pct: number; className?: string }
   return (
     <Pill tone={hasSaving(pct) ? 'positive' : 'neutral'} className={className}>
       Save {pct.toFixed(1)}%
+    </Pill>
+  )
+}
+
+/** Marks a subnet that is not open for staking. */
+export function LockedPill() {
+  return (
+    <Pill>
+      <Lock className="size-3" aria-hidden="true" />
+      Staking locked
     </Pill>
   )
 }

@@ -3,6 +3,7 @@ import { ChevronDown, Search } from 'lucide-react'
 
 import { useTaoRoute } from '../../context/TaoRouteContext'
 import { cn } from '../../lib/cn'
+import { LockedPill } from '../ui/Pill'
 import { SubnetLogo } from '../ui/SubnetLogo'
 import { formatNumber, formatTao, subnetLabel } from '../../lib/format'
 import type { Subnet } from '../../data/mockData'
@@ -16,8 +17,16 @@ export function matchesSubnet(subnet: Subnet, query: string) {
     .every((word) => haystack.includes(word))
 }
 
+/** The netuid when a search is just a number, such as "44" or "SN44". That subnet belongs above SN440. */
+export function exactNetuid(query: string) {
+  const match = /^\s*(?:sn\s*)?(\d+)\s*$/i.exec(query)
+  return match ? Number(match[1]) : null
+}
+
 type ListProps = {
   subnets: Subnet[]
+  /** Shown, but not selectable, when a search matches them. */
+  locked?: Subnet[]
   selected?: number
   /** What the wallet has staked, in TAO. Those subnets come first and show the amount. */
   staked?: Record<number, number>
@@ -27,17 +36,22 @@ type ListProps = {
 }
 
 /** A searchable list of subnets, in a popover. Arrow keys move, Enter picks, Escape closes. */
-export function SubnetList({ subnets, selected, staked, onPick, onClose, className }: ListProps) {
+export function SubnetList({ subnets, locked = [], selected, staked, onPick, onClose, className }: ListProps) {
   const id = useId()
   const box = useRef<HTMLDivElement>(null)
   const list = useRef<HTMLUListElement>(null)
   const [query, setQuery] = useState('')
   const [active, setActive] = useState(0)
 
+  const exact = exactNetuid(query)
   const held = (subnet: Subnet) => staked?.[subnet.netuid] ?? 0
   const found = subnets
     .filter((subnet) => matchesSubnet(subnet, query))
-    .sort((a, b) => held(b) - held(a) || b.liquidityTao - a.liquidityTao)
+    .sort(
+      (a, b) =>
+        Number(b.netuid === exact) - Number(a.netuid === exact) || held(b) - held(a) || b.liquidityTao - a.liquidityTao
+    )
+  const foundLocked = query.trim() ? locked.filter((subnet) => matchesSubnet(subnet, query)) : []
   const current = Math.min(active, Math.max(0, found.length - 1))
 
   useEffect(() => {
@@ -50,7 +64,7 @@ export function SubnetList({ subnets, selected, staked, onPick, onClose, classNa
   }, [onClose])
 
   useEffect(() => {
-    list.current?.children[current]?.scrollIntoView({ block: 'nearest' })
+    list.current?.querySelector('[data-active]')?.scrollIntoView({ block: 'nearest' })
   }, [current, query])
 
   const onKeyDown = (event: React.KeyboardEvent) => {
@@ -99,16 +113,17 @@ export function SubnetList({ subnets, selected, staked, onPick, onClose, classNa
           className="h-11 w-full bg-transparent pl-9 pr-3 text-sm text-ink outline-none placeholder:text-faint"
         />
       </div>
-      <ul ref={list} id={`${id}-list`} role="listbox" aria-label="Subnets" className="max-h-72 overflow-y-auto py-1">
+      <ul ref={list} id={`${id}-list`} role="listbox" aria-label="Subnets" className="flex max-h-72 flex-col overflow-y-auto py-1">
         {found.map((subnet, i) => (
           <li
             key={subnet.netuid}
             id={`${id}-${subnet.netuid}`}
             role="option"
             aria-selected={subnet.netuid === selected}
+            data-active={i === current ? '' : undefined}
             onClick={() => onPick(subnet.netuid)}
             onPointerMove={() => i !== current && setActive(i)}
-            className={cn('flex cursor-pointer items-center gap-2.5 px-3 py-1.5 text-sm', i === current && 'bg-control')}
+            className={cn('flex shrink-0 cursor-pointer items-center gap-2.5 px-3 py-1.5 text-sm', i === current && 'bg-control')}
           >
             <SubnetLogo subnet={subnet} />
             <span className="mr-auto min-w-0 truncate">
@@ -124,8 +139,21 @@ export function SubnetList({ subnets, selected, staked, onPick, onClose, classNa
             </span>
           </li>
         ))}
+        {foundLocked.map((subnet) => (
+          <li
+            key={subnet.netuid}
+            role="option"
+            aria-selected={false}
+            aria-disabled="true"
+            className={cn('flex shrink-0 items-center gap-2.5 px-3 py-1.5 text-sm text-muted', subnet.netuid === exact && 'order-first')}
+          >
+            <SubnetLogo subnet={subnet} className="opacity-60" />
+            <span className="mr-auto min-w-0 truncate">{subnetLabel(subnet)}</span>
+            <LockedPill />
+          </li>
+        ))}
       </ul>
-      {found.length === 0 && <p className="px-3 pb-4 pt-2 text-sm text-muted">No subnet matches “{query.trim()}”.</p>}
+      {found.length + foundLocked.length === 0 && <p className="px-3 pb-4 pt-2 text-sm text-muted">No subnet matches “{query.trim()}”.</p>}
     </div>
   )
 }
@@ -142,7 +170,7 @@ export function SubnetPicker({
   staked?: Record<number, number>
   onChange: (netuid: number) => void
 }) {
-  const { subnets, getSubnet } = useTaoRoute()
+  const { subnets, lockedSubnets, getSubnet } = useTaoRoute()
   const [open, setOpen] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
   const close = React.useCallback(() => setOpen(false), [])
@@ -168,6 +196,7 @@ export function SubnetPicker({
       {open && (
         <SubnetList
           subnets={subnets}
+          locked={lockedSubnets}
           selected={value}
           staked={staked}
           className="top-full mt-1.5"

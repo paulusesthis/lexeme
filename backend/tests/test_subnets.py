@@ -5,6 +5,9 @@ import json
 
 import pytest
 
+from taoroute.engine import ExecutionEngine
+from taoroute.errors import InvalidOrder
+from taoroute.models import TwapRequest, WatcherCreate
 from taoroute.subtensor_client import (
     RAO, SubnetIdentity, SubtensorClient, decode_subnet_identity, paged_keys, reserve_keys, storage_key_u16_blake2_concat,
     storage_key_u16_identity, storage_prefix,
@@ -33,6 +36,7 @@ class FakeNode:
         self.storage, self.reads, self.down = {}, [], False
 
     def subnet(self, netuid, tao=100, alpha=1000, enabled="0x01", mechanism="0x0100", name=None, logo=""):
+        self.storage[storage_key_u16_identity("SubtensorModule", "NetworksAdded", netuid)] = "0x01"
         self.storage[storage_key_u16_identity("SubtensorModule", "SubtokenEnabled", netuid)] = enabled
         self.storage[storage_key_u16_identity("SubtensorModule", "SubnetMechanism", netuid)] = mechanism
         for key, value in zip(reserve_keys(netuid), (tao, alpha)):
@@ -79,6 +83,28 @@ def test_lists_every_tradable_subnet_with_its_on_chain_name(node):
     assert {n: p.logoUrl for n, p in pools.items()} == {8: "https://vanta.example/logo.png", 120: "", 300: ""}
 
 
+def test_locked_subnets_are_listed_but_can_never_be_traded(node, storage):
+    node.subnet(8, name="Vanta")
+    node.subnet(44, enabled="0x00", name="Closed", tao=0.4)
+    node.subnet(45, enabled=None, name="Not started")
+    client = node.client
+    assert {p.netuid: p.stakingOpen for p in run(client.get_pools("testnet"))} == {8: True, 44: False, 45: False}
+    assert set(run(client.get_live_pools("testnet"))) == {8}
+    client._cache_pools.clear()
+    assert run(client.get_live_pools("testnet", max_age=0, only={44})) == {}
+    engine = ExecutionEngine(client, storage)
+    for change in ({"dryRun": True}, {"dryRun": False}, {"direction": "unstake"}):
+        with pytest.raises(InvalidOrder, match="not open for trading"):
+            run(engine.submit_twap(TwapRequest(netuid=45, amountTao=1, **change)))
+    with pytest.raises(InvalidOrder):
+        run(engine.create_watcher(WatcherCreate(kind="limit-stake", netuid=44, targetPrice=1, amountTao=1)))
+    # Once it opens, it trades, without a restart.
+    node.subnet(45, name="Started")
+    client._cache_subnets.clear()
+    client._cache_pools.clear()
+    assert set(run(client.get_live_pools("testnet"))) == {8, 45}
+
+
 def test_renames_and_new_subnets_appear_without_a_code_change(node):
     node.subnet(8, name="PTN")
     client = node.client
@@ -95,7 +121,7 @@ def test_an_old_list_is_kept_if_refreshing_it_fails(node, monkeypatch):
     run(client.get_live_pools("testnet"))
     client._cache_subnets["testnet"] = (0.0, client._cache_subnets["testnet"][1])
     node.down = True
-    assert run(client._tradable_subnets("testnet")) == {8: SubnetIdentity("Vanta")}
+    assert run(client._subnets("testnet")) == {8: SubnetIdentity("Vanta")}
     # Without live reserves, sample prices are shown and never named after a real subnet.
     pools = run(client.get_pools("testnet", max_age=0))
     assert all(p.source == "fallback" and p.name == "" for p in pools)
@@ -105,7 +131,7 @@ def test_a_slice_only_reads_the_pools_it_needs(node):
     for netuid in range(1, 40):
         node.subnet(netuid)
     client = node.client
-    run(client._tradable_subnets("testnet"))
+    run(client._subnets("testnet"))
     node.reads.clear()
     assert set(run(client.get_live_pools("testnet", max_age=3, only={5, 9}))) == {5, 9}
     assert len(node.reads[-1][1][0]) == 4
@@ -119,7 +145,7 @@ def test_more_than_one_page_of_subnets(node):
     async def call(method, params):
         return node.answer(method, params)
 
-    assert len(run(paged_keys(call, storage_prefix("SubtokenEnabled")))) == 2299
+    assert len(run(paged_keys(call, storage_prefix("NetworksAdded")))) == 2299
 
 
 @pytest.mark.parametrize(

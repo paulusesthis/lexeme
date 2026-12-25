@@ -11,6 +11,8 @@ export type Subnet = {
   name: string
   /** Likewise. Always https, but it may be dead. */
   logoUrl?: string
+  /** False when the subnet is not open for staking. */
+  stakingOpen?: boolean
   /** Alpha spot price, in TAO. */
   alphaPrice: number
   /** Alpha price change over 24h, in percent. Null when unknown. */

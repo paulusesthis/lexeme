@@ -91,7 +91,8 @@ def pools(
 
     from .amm import quote_trade
 
-    pool_list.sort(key=lambda p: -p.liquidityTao)
+    locked = sum(not p.stakingOpen for p in pool_list)
+    pool_list = sorted((p for p in pool_list if p.stakingOpen), key=lambda p: -p.liquidityTao)
     for p in pool_list[: max(1, limit)]:
         q = quote_trade(p, size)
         table.add_row(
@@ -106,6 +107,8 @@ def pools(
     console.print(table)
     if len(pool_list) > limit:
         console.print(f"[dim]Showing {limit} of {len(pool_list)} subnets. Use --limit to see more.[/dim]")
+    if locked:
+        console.print(f"[dim]{locked} more are not open for staking.[/dim]")
 
 
 @app.command()
