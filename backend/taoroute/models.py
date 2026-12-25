@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from typing import Literal, Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, computed_field
 
 from .config import NetworkId
 
@@ -113,7 +113,8 @@ class WatcherCreate(BaseModel):
 
 
 class Watcher(BaseModel):
-    id: str
+    id: str  # Internal and unique across wallets. Show label instead.
+    number: int = 0  # Set when saved
     network: NetworkId = "testnet"
     kind: WatcherKind
     netuid: int
@@ -124,6 +125,12 @@ class Watcher(BaseModel):
     status: WatcherStatus = "watching"
     dryRun: bool = True
     createdAt: str
+
+    @computed_field
+    @property
+    def label(self) -> str:
+        """What people see, counted per wallet: W-001, W-002, ..."""
+        return f"W-{self.number:03d}"
 
 
 class TargetWeight(BaseModel):
@@ -170,7 +177,9 @@ class JobSlice(BaseModel):
 
 
 class Job(BaseModel):
-    id: str
+    id: str  # Internal and unique across wallets. Show label instead.
+    number: int = 0  # Set when saved
+    walletKey: str = Field("", exclude=True)
     type: JobType
     action: str
     netuids: list[int]
@@ -185,6 +194,12 @@ class Job(BaseModel):
     pauseReason: Optional[str] = None
     createdAt: str
     log: list[JobSlice] = Field(default_factory=list)
+
+    @computed_field
+    @property
+    def label(self) -> str:
+        """What people see, counted per wallet: J-001, J-002, ..."""
+        return f"J-{self.number:03d}"
 
 
 class PoolStats(BaseModel):

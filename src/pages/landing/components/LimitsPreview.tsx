@@ -81,7 +81,7 @@ export function LimitsPreview({ onNavigate }: { onNavigate?: Navigate }) {
                 </div>
               </Td>
               <Td className="hidden text-right sm:table-cell">
-                <RowLink label={`Watcher ${watcher.id}`} onClick={open}>
+                <RowLink label={`Watcher ${watcher.label}`} onClick={open}>
                   {paused ? 'Resume' : 'Manage'}
                 </RowLink>
               </Td>

@@ -33,6 +33,7 @@ class Storage:
                 """
                 CREATE TABLE IF NOT EXISTS jobs (
                     id TEXT PRIMARY KEY,
+                    number INTEGER NOT NULL DEFAULT 0,
                     type TEXT NOT NULL,
                     action TEXT NOT NULL,
                     netuids_json TEXT NOT NULL,
@@ -65,6 +66,7 @@ class Storage:
 
                 CREATE TABLE IF NOT EXISTS watchers (
                     id TEXT PRIMARY KEY,
+                    number INTEGER NOT NULL DEFAULT 0,
                     network TEXT NOT NULL,
                     wallet_key TEXT NOT NULL DEFAULT 'sandbox',
                     kind TEXT NOT NULL,
@@ -94,12 +96,38 @@ class Storage:
             if "wallet_key" not in cols:
                 conn.execute("ALTER TABLE watchers ADD COLUMN wallet_key TEXT NOT NULL DEFAULT 'sandbox'")
 
+            for table, columns in (("jobs", job_cols), ("watchers", cols)):
+                if "number" not in columns:
+                    conn.execute(f"ALTER TABLE {table} ADD COLUMN number INTEGER NOT NULL DEFAULT 0")
+                    self._number_existing(conn, table)
+
+    @staticmethod
+    def _number_existing(conn: sqlite3.Connection, table: str) -> None:
+        """Count each wallet's older rows from 1, in the order they were made."""
+        counts: dict[str, int] = {}
+        for row in conn.execute(f"SELECT id, wallet_key FROM {table} ORDER BY created_at, id").fetchall():
+            counts[row["wallet_key"]] = counts.get(row["wallet_key"], 0) + 1
+            conn.execute(f"UPDATE {table} SET number = ? WHERE id = ?", (counts[row["wallet_key"]], row["id"]))
+
+    @staticmethod
+    def _next_number(conn: sqlite3.Connection, table: str, wallet_key: str) -> int:
+        """The wallet's next number. Kept as a counter so deleting the newest row cannot reuse its number."""
+        conn.execute("BEGIN IMMEDIATE")  # The CLI and daemon share this file.
+        key = f"last_number:{table}:{wallet_key}"
+        saved = conn.execute("SELECT value_json FROM kv_state WHERE key = ?", (key,)).fetchone()
+        highest = conn.execute(f"SELECT MAX(number) AS n FROM {table} WHERE wallet_key = ?", (wallet_key,)).fetchone()["n"]
+        number = max(int(json.loads(saved["value_json"])) if saved else 0, highest or 0) + 1
+        conn.execute("INSERT OR REPLACE INTO kv_state (key, value_json) VALUES (?, ?)", (key, json.dumps(number)))
+        return number
+
     def clear_all(self, wallet_key: Optional[str] = None) -> None:
         with self._connect() as conn:
             if wallet_key:
                 conn.execute("DELETE FROM job_slices WHERE job_id IN (SELECT id FROM jobs WHERE wallet_key = ?)", (wallet_key,))
                 conn.execute("DELETE FROM jobs WHERE wallet_key = ?", (wallet_key,))
                 conn.execute("DELETE FROM watchers WHERE wallet_key = ?", (wallet_key,))
+                for table in ("jobs", "watchers"):  # An emptied wallet counts from 1 again.
+                    conn.execute("DELETE FROM kv_state WHERE key = ?", (f"last_number:{table}:{wallet_key}",))
             else:
                 conn.execute("DELETE FROM job_slices")
                 conn.execute("DELETE FROM jobs")
@@ -152,16 +180,18 @@ class Storage:
 
     def create_job(self, job: Job, plan_meta: Optional[dict] = None, wallet_key: str = "sandbox") -> Job:
         with self._connect() as conn:
+            job.number = self._next_number(conn, "jobs", wallet_key)
             conn.execute(
                 """
                 INSERT INTO jobs (
-                    id, type, action, netuids_json, network, wallet_key, status,
+                    id, number, type, action, netuids_json, network, wallet_key, status,
                     amount_tao, total_slices, interval_blocks, max_slippage_pct,
                     auto_pause, dry_run, pause_reason, plan_json, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     job.id,
+                    job.number,
                     job.type,
                     job.action,
                     json.dumps(job.netuids),
@@ -272,6 +302,8 @@ class Storage:
         ]
         return Job(
             id=row["id"],
+            number=row["number"],
+            walletKey=row["wallet_key"],
             type=row["type"],
             action=row["action"],
             netuids=json.loads(row["netuids_json"]),
@@ -295,15 +327,17 @@ class Storage:
 
     def create_watcher(self, watcher: Watcher, wallet_key: str = "sandbox") -> Watcher:
         with self._connect() as conn:
+            watcher.number = self._next_number(conn, "watchers", wallet_key)
             conn.execute(
                 """
                 INSERT INTO watchers (
-                    id, network, wallet_key, kind, netuid, target_price, amount_tao,
+                    id, number, network, wallet_key, kind, netuid, target_price, amount_tao,
                     max_slippage_pct, execution_mode, status, dry_run, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     watcher.id,
+                    watcher.number,
                     watcher.network,
                     wallet_key,
                     watcher.kind,
@@ -352,6 +386,7 @@ class Storage:
     def _row_to_watcher(row: sqlite3.Row) -> Watcher:
         return Watcher(
             id=row["id"],
+            number=row["number"],
             network=row["network"],
             kind=row["kind"],
             netuid=row["netuid"],

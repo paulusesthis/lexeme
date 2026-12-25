@@ -229,7 +229,7 @@ print(f"Instant: -{quote.instantPct:.2f}% | TWAP ({quote.slices}x): -{quote.twap
 
 # 2. Submit a slippage-capped TWAP order (set dry_run=False for live execution)
 job = router.twap(netuid=1, amount=10.0, direction="stake", max_slippage=0.5, interval_blocks=10)
-print(job.id, job.status, f"{job.totalSlices} slices")
+print(job.label, job.status, f"{job.totalSlices} slices")
 
 # 3. Register a non-custodial price watcher ("limit-stake", "take-profit", or "stop-loss")
 watcher = router.limit(netuid=1, kind="limit-stake", target_price=0.00025, amount=5.0, max_slippage=0.5)

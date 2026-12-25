@@ -45,7 +45,7 @@ export function JobsPreview({ onNavigate }: { onNavigate?: Navigate }) {
         {jobs.slice(0, 5).map((job) => (
           <Tr key={job.id} onClick={open}>
             <Td className="h-15">
-              <span className="block font-mono text-[13px] font-medium">{job.id}</span>
+              <span className="block font-mono text-[13px] font-medium">{job.label}</span>
               <span className={cn('text-xs', job.status === 'running' ? 'text-positive' : 'text-muted')}>
                 {statusLabels[job.status]}
               </span>
@@ -83,7 +83,7 @@ export function JobsPreview({ onNavigate }: { onNavigate?: Navigate }) {
               -{averageSlippage(job).toFixed(2)}%
             </Td>
             <Td className="hidden text-right sm:table-cell">
-              <RowLink label={job.id} onClick={open}>
+              <RowLink label={job.label} onClick={open}>
                 View log
               </RowLink>
             </Td>

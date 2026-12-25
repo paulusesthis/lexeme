@@ -86,15 +86,10 @@ export default function JobsLogs(props: Props) {
 
 export const args = {
   filter: 'all',
-  openJob: 'J-2048',
 }
 
 export const argTypes = {
   filter: { control: 'select', options: ['all', 'running', 'paused', 'completed', 'dry-run'] },
-  openJob: {
-    control: 'select',
-    options: ['J-2048', 'J-2047', 'J-2045', 'J-2044', 'J-2041', 'J-2039', 'J-2036'],
-  },
 }
 
 const filters: { value: Filter; label: string }[] = [

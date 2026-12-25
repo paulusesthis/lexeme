@@ -22,7 +22,7 @@ const SEGMENT_COLORS = [
 
 /** Route: /app/portfolio */
 export default function Portfolio({ network = 'testnet', onNetworkChange, onNavigate }: AppScreenProps) {
-  const { loading, wallet, getSubnet } = useTaoRoute()
+  const { loading, wallet, getSubnet, slippageSaved30dTao } = useTaoRoute()
 
   const rawPositions = Object.entries(wallet.stakedByNetuid)
     .map(([k, v]) => {
@@ -80,7 +80,7 @@ export default function Portfolio({ network = 'testnet', onNetworkChange, onNavi
         ) : undefined
       }
     >
-      <dl className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4 lg:gap-4">
+      <dl className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-5 lg:gap-4">
         <Stat label="Total Value" value={formatTao(totalValueTao)} loading={loading} />
         <Stat label="Total Staked" value={formatTao(wallet.stakedTao)} loading={loading} />
         <Stat label="Free TAO" value={formatTao(wallet.freeTao)} loading={loading} />
@@ -89,6 +89,13 @@ export default function Portfolio({ network = 'testnet', onNetworkChange, onNavi
           value={formatPct(weightedNetApy)}
           positive={!loading && (weightedNetApy ?? 0) > 0}
           loading={loading}
+        />
+        <Stat
+          label="Est. Slippage Saved"
+          value={formatTao(slippageSaved30dTao)}
+          positive={!loading && slippageSaved30dTao > 0}
+          loading={loading}
+          className="col-span-2 lg:col-span-1"
         />
       </dl>
       {!loading && wallet.otherStakedTao > 0 && (
@@ -301,14 +308,16 @@ function Stat({
   value,
   positive,
   loading,
+  className,
 }: {
   label: string
   value: string
   positive?: boolean
   loading?: boolean
+  className?: string
 }) {
   return (
-    <Card className="flex flex-col gap-1.5 p-3.5 sm:gap-2 sm:p-5">
+    <Card className={cn('flex flex-col gap-1.5 p-3.5 sm:gap-2 sm:p-5', className)}>
       <dt className="truncate text-xs text-muted sm:text-[13px]">{label}</dt>
       <dd
         className={`truncate font-mono text-base font-medium sm:text-2xl ${positive ? 'text-positive' : 'text-ink'}`}

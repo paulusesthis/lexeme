@@ -151,7 +151,7 @@ def twap_stake(
     )
     job = _run(engine.submit_twap(req))
     console.print(
-        f"[bold green]Created TWAP Job {job.id}[/bold green] "
+        f"[bold green]Created TWAP Job {job.label}[/bold green] "
         f"({job.action} {job.amountTao} TAO on SN{netuid}, {job.totalSlices} slices, status={job.status})"
     )
 
@@ -180,7 +180,7 @@ def twap_unstake(
     )
     job = _run(engine.submit_twap(req))
     console.print(
-        f"[bold green]Created TWAP Job {job.id}[/bold green] "
+        f"[bold green]Created TWAP Job {job.label}[/bold green] "
         f"({job.action} {job.amountTao} TAO on SN{netuid}, {job.totalSlices} slices, status={job.status})"
     )
 
@@ -210,7 +210,7 @@ def limit(
             )
         )
     )
-    console.print(f"[bold green]Created Watcher {w.id}[/bold green] ({w.kind} SN{w.netuid} @ {w.targetPrice} TAO)")
+    console.print(f"[bold green]Created Watcher {w.label}[/bold green] ({w.kind} SN{w.netuid} @ {w.targetPrice} TAO)")
 
 
 @app.command()
@@ -237,7 +237,7 @@ def rebalance(
         )
     )
     console.print(
-        f"[bold green]Created Rebalance Job {job.id}[/bold green] "
+        f"[bold green]Created Rebalance Job {job.label}[/bold green] "
         f"(moving {job.amountTao} TAO across {job.totalSlices} slices, status={job.status})"
     )
 
@@ -249,6 +249,7 @@ def jobs():
     all_jobs = storage.list_jobs()
     table = Table(title="Lexeme Jobs")
     table.add_column("ID", style="bold")
+    table.add_column("Wallet")
     table.add_column("Type")
     table.add_column("Subnets")
     table.add_column("Network")
@@ -256,7 +257,8 @@ def jobs():
     table.add_column("Status")
     for j in all_jobs:
         table.add_row(
-            j.id,
+            j.label,
+            j.walletKey.removeprefix("local:"),
             f"{j.type} ({j.action})",
             ", ".join(f"SN{n}" for n in j.netuids),
             j.network,

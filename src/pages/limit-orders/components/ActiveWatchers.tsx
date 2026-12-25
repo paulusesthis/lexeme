@@ -48,7 +48,7 @@ export function ActiveWatchers({ watchers, onChange }: Props) {
       <Button
         size="sm"
         className="min-w-20 flex-1 xl:flex-none"
-        aria-label={`${watcher.status === 'paused' ? 'Resume' : 'Pause'} watcher ${watcher.id}`}
+        aria-label={`${watcher.status === 'paused' ? 'Resume' : 'Pause'} watcher ${watcher.label}`}
         onClick={() => togglePause(watcher.id)}
       >
         {watcher.status === 'paused' ? 'Resume' : 'Pause'}
@@ -57,7 +57,7 @@ export function ActiveWatchers({ watchers, onChange }: Props) {
         size="sm"
         variant="danger"
         className="flex-1 xl:flex-none"
-        aria-label={`Cancel watcher ${watcher.id}`}
+        aria-label={`Cancel watcher ${watcher.label}`}
         onClick={() => cancel(watcher)}
       >
         Cancel
@@ -71,7 +71,7 @@ export function ActiveWatchers({ watchers, onChange }: Props) {
         <div className="flex min-h-8 items-center gap-3 text-[13px] text-muted" aria-live="polite">
           {cancelled ? (
             <>
-              <span>{cancelled.id} cancelled</span>
+              <span>{cancelled.label} cancelled</span>
               <Button size="sm" onClick={undo}>
                 Undo
               </Button>

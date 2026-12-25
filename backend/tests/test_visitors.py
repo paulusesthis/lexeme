@@ -83,3 +83,34 @@ def test_the_header_does_nothing_on_your_own_computer(demo, chain, engine, stora
     job = asyncio.run(engine.submit_twap(TwapRequest(netuid=1, amountTao=1, dryRun=False)))
     asyncio.run(engine._tick_all())
     assert storage.get_job(job.id).status == "completed"
+
+
+def test_everyone_counts_their_own_orders_from_one(demo, storage):
+    labels = [order(demo, who)["label"] for who in (ALICE, BOB, ALICE, BOB, ALICE)]
+    assert labels == ["J-001", "J-001", "J-002", "J-002", "J-003"]
+    assert "walletKey" not in demo("GET", "/api/jobs", ALICE).json()[0]
+    demo("POST", "/api/wallet/sandbox/reset", ALICE)
+    assert (order(demo, ALICE)["label"], order(demo, BOB)["label"]) == ("J-001", "J-003")
+
+    body = {"kind": "limit-stake", "netuid": 1, "targetPrice": 0.001, "amountTao": 1}
+    first, second = (demo("POST", "/api/watchers", ALICE, json=body).json() for _ in range(2))
+    demo("DELETE", f"/api/watchers/{second['id']}", ALICE)
+    third = demo("POST", "/api/watchers", ALICE, json=body).json()
+    assert [w["label"] for w in (first, second, third)] == ["W-001", "W-002", "W-003"]
+
+
+def test_existing_jobs_are_numbered_once_in_order(storage):
+    with storage._connect() as conn:
+        conn.execute("ALTER TABLE jobs DROP COLUMN number")
+        for i, wallet in enumerate(("sandbox", "local:main", "sandbox")):
+            conn.execute(
+                "INSERT INTO jobs (id, type, action, netuids_json, network, wallet_key, status, amount_tao, total_slices,"
+                " interval_blocks, max_slippage_pct, created_at) VALUES (?, 'TWAP', 'Stake', '[1]', 'testnet', ?,"
+                " 'completed', 1, 1, 1, 1, ?)",
+                (f"J-{2050 + i}", wallet, f"2026-01-0{i + 1}"),
+            )
+    for _ in range(2):
+        jobs = type(storage)(storage.db_path).list_jobs()
+        assert [(j.id, j.walletKey, j.label) for j in reversed(jobs)] == [
+            ("J-2050", "sandbox", "J-001"), ("J-2051", "local:main", "J-001"), ("J-2052", "sandbox", "J-002"),
+        ]

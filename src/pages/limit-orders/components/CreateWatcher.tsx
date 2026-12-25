@@ -17,7 +17,7 @@ type Props = {
   initialKind: WatcherKind
   trade?: TradeDraft
   network: NetworkId
-  onCreate: (draft: Omit<Watcher, 'id' | 'status'>) => Promise<boolean>
+  onCreate: (draft: Omit<Watcher, 'id' | 'label' | 'status'>) => Promise<boolean>
 }
 
 const LAST_NETUID_KEY = 'lexeme:lastNetuid'

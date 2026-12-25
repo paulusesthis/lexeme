@@ -19,7 +19,7 @@ export function AbortConfirm({ job, remainingTao, onCancel, onConfirm }: Props) 
     >
       <div className="min-w-0 text-sm">
         <p id={`${job.id}-confirm-title`} className="font-medium text-ink">
-          Abort {job.id}?
+          Abort {job.label}?
         </p>
         <p id={`${job.id}-confirm-text`} className="mt-1 text-ink/75">
           The remaining {left} slices ({formatTao(remainingTao)}) will not be sent. Filled slices stay on chain. This

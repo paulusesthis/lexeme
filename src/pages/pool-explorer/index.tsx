@@ -6,7 +6,7 @@ import { Button } from '../../components/ui/Button'
 import { Card } from '../../components/ui/Card'
 import { Input } from '../../components/ui/Field'
 import { useTaoRoute } from '../../context/TaoRouteContext'
-import { formatBlock, formatNumber, formatSigned, formatTao } from '../../lib/format'
+import { formatBlock } from '../../lib/format'
 import { quoteTrade } from '../../lib/trade'
 import { exampleTrade } from '../../data/mockData'
 import type { AppScreenProps } from '../../types/routes'
@@ -18,8 +18,7 @@ type Props = AppScreenProps & Partial<typeof args>
 /** Route: /app/pools */
 export default function PoolExplorer(props: Props) {
   const { network, onNetworkChange, onNavigate, trade, search } = { ...args, ...props }
-  const { loading, subnets, wallet, activeJobsCount, slippageSaved30dTao, currentBlock, chainConnected, backendOnline } =
-    useTaoRoute()
+  const { loading, subnets, currentBlock, chainConnected, backendOnline } = useTaoRoute()
   const [query, setQuery] = useState(search)
   const [size, setSize] = useState(String(trade?.amountTao ?? exampleTrade.amountTao))
 
@@ -42,19 +41,7 @@ export default function PoolExplorer(props: Props) {
       onNetworkChange={onNetworkChange}
       onNavigate={onNavigate}
     >
-      <dl className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4 lg:gap-4">
-        <Stat label="Total Staked" value={formatTao(wallet.stakedTao)} loading={loading} />
-        <Stat label="Active Jobs" value={formatNumber(activeJobsCount)} loading={loading} />
-        <Stat
-          label="Slippage Saved 30d"
-          value={`${formatSigned(slippageSaved30dTao)} TAO`}
-          positive={!loading && slippageSaved30dTao > 0}
-          loading={loading}
-        />
-        <Stat label="Active Subnets" value={formatNumber(subnets.length)} loading={loading} />
-      </dl>
-
-      <div className="mb-4 mt-8 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+      <div className="mb-4 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <div className="relative md:w-80">
           <Input
             type="search"
@@ -137,33 +124,6 @@ export const args = {
 
 export const argTypes = {
   search: { control: 'text' },
-}
-
-function Stat({
-  label,
-  value,
-  positive,
-  loading,
-}: {
-  label: string
-  value: string
-  positive?: boolean
-  loading?: boolean
-}) {
-  return (
-    <Card className="flex flex-col gap-1.5 p-3.5 sm:gap-2 sm:p-5">
-      <dt className="truncate text-xs text-muted sm:text-[13px]">{label}</dt>
-      <dd
-        className={`truncate font-mono text-base font-medium sm:text-2xl ${positive ? 'text-positive' : 'text-ink'}`}
-      >
-        {loading ? (
-          <span className="inline-block h-6 w-20 animate-pulse rounded-md bg-white/[0.08] align-middle sm:h-7 sm:w-24" aria-label="Loading" />
-        ) : (
-          value
-        )}
-      </dd>
-    </Card>
-  )
 }
 
 /** Every typed word must appear, so "sn64", "64" and "sn64 chutes" all find Chutes. */

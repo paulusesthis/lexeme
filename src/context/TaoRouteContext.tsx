@@ -1,13 +1,8 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 
 import {
-  currentBlock as fallbackBlock,
-  jobs as fallbackJobs,
-  poolStats as fallbackStats,
-  stakedByNetuid as fallbackStaked,
   subnets as fallbackSubnets,
   wallet as fallbackWallet,
-  watchers as fallbackWatchers,
   type Job,
   type JobStatus,
   type NetworkId,
@@ -94,7 +89,6 @@ type TaoRouteContextValue = {
   wallet: WalletResponse
   jobs: Job[]
   watchers: Watcher[]
-  activeJobsCount: number
   slippageSaved30dTao: number
   /** False while the backend is only able to show sample prices. */
   pricesLive: boolean
@@ -385,7 +379,6 @@ export function TaoRouteProvider({
   }
 
   const pricesLive = !subnets.some((s) => s.source === 'fallback')
-  const activeJobsCount = jobs.filter((j) => j.status === 'running' || j.status === 'paused').length
 
   return (
     <TaoRouteContext.Provider
@@ -401,7 +394,6 @@ export function TaoRouteProvider({
         wallet,
         jobs,
         watchers,
-        activeJobsCount,
         slippageSaved30dTao,
         pricesLive,
         actionError,

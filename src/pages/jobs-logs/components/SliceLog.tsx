@@ -24,7 +24,7 @@ export function SliceLog({ job }: { job: Job }) {
 
   return (
     <section
-      aria-label={`Slice execution log for ${job.id}`}
+      aria-label={`Slice execution log for ${job.label}`}
       className="border-t border-line/80 bg-canvas/75 px-4 py-4 sm:px-5"
     >
       {/* Top header + status callout */}

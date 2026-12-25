@@ -46,7 +46,7 @@ export function JobRow({ job, open, onToggle, onStatusChange }: Props) {
             type="button"
             aria-expanded={open}
             aria-controls={`${job.id}-log`}
-            aria-label={`Toggle execution log for ${job.id}`}
+            aria-label={`Toggle execution log for ${job.label}`}
             onClick={onToggle}
             className={cn(
               'grid size-8 shrink-0 place-items-center rounded-lg border transition-colors after:absolute after:inset-0',
@@ -63,7 +63,7 @@ export function JobRow({ job, open, onToggle, onStatusChange }: Props) {
 
           <div className="flex min-w-0 flex-1 items-center justify-between gap-2 lg:block">
             <div className="flex items-center gap-2">
-              <span className="font-mono text-sm font-semibold text-ink">{job.id}</span>
+              <span className="font-mono text-sm font-semibold text-ink">{job.label}</span>
               <span className="rounded-md border border-white/[0.08] bg-white/[0.04] px-1.5 py-0.5 text-[11px] font-medium text-white/80">
                 {job.type}
               </span>
@@ -118,7 +118,7 @@ export function JobRow({ job, open, onToggle, onStatusChange }: Props) {
               <Button
                 size="sm"
                 className="rounded-lg max-lg:flex-1"
-                aria-label={`${job.status === 'running' ? 'Pause' : 'Resume'} ${job.id}`}
+                aria-label={`${job.status === 'running' ? 'Pause' : 'Resume'} ${job.label}`}
                 onClick={() => onStatusChange(job.status === 'running' ? 'paused' : 'running')}
               >
                 {job.status === 'running' ? 'Pause' : 'Resume'}
@@ -128,7 +128,7 @@ export function JobRow({ job, open, onToggle, onStatusChange }: Props) {
                 size="sm"
                 variant="danger"
                 className="rounded-lg max-lg:flex-1"
-                aria-label={`Abort ${job.id}`}
+                aria-label={`Abort ${job.label}`}
                 aria-expanded={confirming}
                 onClick={() => setConfirming(true)}
               >
