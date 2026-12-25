@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from typing import Optional
 
 from .amm import plan_rebalance, price_impact_pct, quote_trade
-from .config import NetworkId
+from .config import NetworkId, mainnet_enabled
+from .errors import ChainUnavailable, InvalidOrder, LexemeError, MainnetLocked, SlippageExceeded
 from .models import (
     Job,
     JobSlice,
@@ -19,7 +21,25 @@ from .models import (
     WatcherCreate,
 )
 from .storage import Storage, utc_now
-from .subtensor_client import SubtensorClient
+from .subtensor_client import MAINNET_LOCKED_MESSAGE, SubtensorClient
+
+log = logging.getLogger("lexeme")
+
+SLICE_QUOTE_MAX_AGE = 3.0
+MAX_SLIPPAGE_ATTEMPTS = 3
+SLIPPAGE_RETRY_BLOCKS = 5
+
+
+def require_live_allowed(network: NetworkId) -> None:
+    if network == "finney" and not mainnet_enabled():
+        raise MainnetLocked(MAINNET_LOCKED_MESSAGE)
+
+
+def require_pool(pools: dict[int, SubnetPool], netuid: int) -> SubnetPool:
+    pool = pools.get(netuid)
+    if pool is None:
+        raise InvalidOrder(f"SN{netuid} has no live pool on this network.")
+    return pool
 
 
 class ExecutionEngine:
@@ -34,6 +54,7 @@ class ExecutionEngine:
         self.storage = storage
         self._task: Optional[asyncio.Task[None]] = None
         self._running = False
+        self._retries: dict[str, tuple[int, int]] = {}  # job id -> (attempts, retry at block)
 
     def start(self) -> None:
         if self._task is None or self._task.done():
@@ -51,96 +72,118 @@ class ExecutionEngine:
 
     async def _loop(self) -> None:
         while self._running:
-            try:
-                await self._tick_jobs()
-                await self._tick_watchers()
-            except Exception:
-                pass
+            for tick in (self._tick_jobs, self._tick_watchers):
+                try:
+                    await tick()
+                except ChainUnavailable as exc:
+                    log.warning("Holding all orders: %s", exc)
+                except Exception:
+                    log.exception("Unexpected error in the execution loop")
             await asyncio.sleep(3.0)
 
     async def _tick_jobs(self) -> None:
-        running_jobs = self.storage.list_jobs(status="running", wallet_key=self.client.wallet_key)
-        for job in running_jobs:
-            filled = len(job.log)
-            if filled >= job.totalSlices:
+        wallet_key = self.client.wallet_key
+        for job in self.storage.list_jobs(status="running", wallet_key=wallet_key):
+            if self.client.wallet_key != wallet_key:
+                return  # The wallet was switched mid-loop; these jobs are not the new wallet's.
+            if len(job.log) >= job.totalSlices:
                 self.storage.update_job_status(job.id, "completed")
                 continue
-
-            pools = await self.client.get_pools(job.network)
-            pool_map = {p.netuid: p for p in pools}
-            next_slice_num = filled + 1
-
-            meta = self.storage.get_job_plan_meta(job.id) or {}
-            slice_schedule = meta.get("slices", [])
-
-            if slice_schedule and next_slice_num <= len(slice_schedule):
-                spec = slice_schedule[next_slice_num - 1]
-                target_nid = int(spec["netuid"])
-                from_nid = spec.get("fromNetuid")
-                to_nid = spec.get("toNetuid")
-                slice_amount = float(spec["amountTao"])
-                direction = str(spec.get("direction", "stake"))
-            else:
-                target_nid = job.netuids[0]
-                from_nid = None
-                to_nid = None
-                slice_amount = round(job.amountTao / max(1, job.totalSlices), 4)
-                direction = "unstake" if "unstake" in job.action.lower() else "stake"
-
-            pool = pool_map.get(target_nid) or (pools[0] if pools else None)
-            if not pool:
-                continue
-
-            est_slippage = round(price_impact_pct(pool.liquidityTao, slice_amount), 3)
-            if job.autoPause and est_slippage > job.maxSlippagePct:
-                self.storage.update_job_status(
-                    job.id,
-                    "paused",
-                    pause_reason=(
-                        f"Auto-paused: slice {next_slice_num} quoted at -{est_slippage:.2f}%, "
-                        f"exceeding your -{job.maxSlippagePct:.2f}% slippage cap."
-                    ),
-                )
-                continue
-
             try:
-                source_pool = pool_map.get(from_nid) if from_nid is not None else pool
-                effective_alpha_price = source_pool.alphaPrice if source_pool else pool.alphaPrice
-                tx_hash, block = await self.client.execute_stake_slice(
-                    network=job.network,
-                    direction=direction,
-                    netuid=target_nid,
-                    amount_tao=slice_amount,
-                    max_slippage_pct=job.maxSlippagePct,
-                    dry_run=job.dryRun,
-                    alpha_price=effective_alpha_price,
-                    from_netuid=from_nid,
-                    to_netuid=to_nid,
-                )
+                await self._run_next_slice(job)
+            except ChainUnavailable as exc:
+                # Not the job's fault: leave it running and try again next tick.
+                log.warning("Holding %s: %s", job.id, exc)
             except Exception as exc:
-                self.storage.update_job_status(
-                    job.id,
-                    "paused",
-                    pause_reason=f"Paused on slice {next_slice_num}: {exc}",
-                )
-                continue
+                if not isinstance(exc, LexemeError):
+                    log.exception("Slice failed on %s", job.id)
+                self._pause(job, f"Paused on slice {len(job.log) + 1}: {exc}")
 
-            fill_price = round(pool.alphaPrice * (1.0 + est_slippage / 100.0), 6)
-            new_slice = JobSlice(
-                slice=next_slice_num,
-                block=block,
-                amountTao=round(slice_amount, 4),
-                fillPrice=fill_price,
+    def _pause(self, job: Job, reason: str) -> None:
+        self._retries.pop(job.id, None)
+        current = self.storage.get_job(job.id)
+        if current and current.status == "running":
+            self.storage.update_job_status(job.id, "paused", pause_reason=reason)
+
+    async def _run_next_slice(self, job: Job) -> None:
+        if not job.dryRun:
+            require_live_allowed(job.network)
+        block = await self.client.get_live_block(job.network)
+        if job.log and block < job.log[-1].block + job.intervalBlocks:
+            return
+        attempts, retry_at = self._retries.get(job.id, (0, 0))
+        if block < retry_at:
+            return
+
+        number = len(job.log) + 1
+        schedule = (self.storage.get_job_plan_meta(job.id) or {}).get("slices", [])
+        if number <= len(schedule):
+            spec = schedule[number - 1]
+            netuid = int(spec["netuid"])
+            from_nid, to_nid = spec.get("fromNetuid"), spec.get("toNetuid")
+            amount = float(spec["amountTao"])
+            direction = str(spec.get("direction", "stake"))
+        else:
+            netuid = job.netuids[0]
+            from_nid = to_nid = None
+            amount = round(job.amountTao / max(1, job.totalSlices), 4)
+            direction = "unstake" if "unstake" in job.action.lower() else "stake"
+
+        pools = await self.client.get_live_pools(job.network, max_age=SLICE_QUOTE_MAX_AGE)
+        pool = require_pool(pools, netuid)
+        source = require_pool(pools, int(from_nid)) if from_nid is not None else pool
+
+        # A move trades against both pools, so the shallower one decides.
+        est_slippage = round(price_impact_pct(min(pool.liquidityTao, source.liquidityTao), amount), 3)
+        if job.autoPause and est_slippage > job.maxSlippagePct:
+            self._pause(
+                job,
+                f"Auto-paused: slice {number} quoted at -{est_slippage:.2f}%, "
+                f"exceeding your -{job.maxSlippagePct:.2f}% slippage cap.",
+            )
+            return
+
+        # With auto-pause off the user accepted the quoted impact, so the on-chain limit
+        # only guards against the price moving further than that.
+        limit_pct = job.maxSlippagePct if job.autoPause else min(95.0, est_slippage + job.maxSlippagePct)
+        try:
+            tx_hash, filled_block = await self.client.execute_stake_slice(
+                network=job.network,
+                direction=direction,
+                netuid=netuid,
+                amount_tao=amount,
+                max_slippage_pct=limit_pct,
+                dry_run=job.dryRun,
+                alpha_price=source.alphaPrice,
+                from_netuid=from_nid,
+                to_netuid=to_nid,
+                to_alpha_price=pool.alphaPrice,
+            )
+        except SlippageExceeded:
+            if attempts + 1 >= MAX_SLIPPAGE_ATTEMPTS:
+                raise
+            # Rejected on-chain, so nothing was traded. Give the pool time to settle.
+            self._retries[job.id] = (attempts + 1, block + SLIPPAGE_RETRY_BLOCKS)
+            return
+
+        self._retries.pop(job.id, None)
+        self.storage.append_slice(
+            job.id,
+            JobSlice(
+                slice=number,
+                block=filled_block,
+                amountTao=round(amount, 4),
+                fillPrice=round(pool.alphaPrice * (1.0 + est_slippage / 100.0), 6),
                 slippagePct=est_slippage,
                 hash=tx_hash,
                 fromNetuid=from_nid,
                 toNetuid=to_nid,
-            )
-            self.storage.append_slice(job.id, new_slice)
-
-            if next_slice_num >= job.totalSlices:
-                final_status = "dry-run" if job.dryRun else "completed"
-                self.storage.update_job_status(job.id, final_status)
+            ),
+        )
+        current = self.storage.get_job(job.id)
+        # An abort or pause that arrived while the slice was in flight must stand.
+        if number >= job.totalSlices and current and current.status == "running":
+            self.storage.update_job_status(job.id, "dry-run" if job.dryRun else "completed")
 
     async def _tick_watchers(self) -> None:
         watchers = [
@@ -149,10 +192,17 @@ class ExecutionEngine:
         if not watchers:
             return
         pools_cache: dict[NetworkId, dict[int, SubnetPool]] = {}
+        unavailable: set[NetworkId] = set()
         for w in watchers:
+            if w.network in unavailable:
+                continue
             if w.network not in pools_cache:
-                pools = await self.client.get_pools(w.network)
-                pools_cache[w.network] = {p.netuid: p for p in pools}
+                try:
+                    pools_cache[w.network] = await self.client.get_live_pools(w.network)
+                except ChainUnavailable as exc:
+                    log.warning("Not checking %s watchers: %s", w.network, exc)
+                    unavailable.add(w.network)
+                    continue
             pool = pools_cache[w.network].get(w.netuid)
             if not pool:
                 continue
@@ -167,21 +217,27 @@ class ExecutionEngine:
                 self.storage.update_watcher_status(w.id, "triggered")
                 direction = "stake" if w.kind == "limit-stake" else "unstake"
                 is_instant = w.executionMode == "instant"
-                await self.submit_twap(
-                    TwapRequest(
-                        network=w.network,
-                        direction=direction,
-                        netuid=w.netuid,
-                        amountTao=w.amountTao,
-                        maxSlippagePct=w.maxSlippagePct,
-                        slices=1 if is_instant else None,
-                        intervalBlocks=1 if is_instant else 10,
-                        autoPause=not is_instant,
-                        dryRun=w.dryRun,
-                    ),
-                    job_type="Limit",
-                    action_label=f"{w.kind.replace('-', ' ').capitalize()} ({'Instant' if is_instant else 'TWAP'})",
-                )
+                try:
+                    await self.submit_twap(
+                        TwapRequest(
+                            network=w.network,
+                            direction=direction,
+                            netuid=w.netuid,
+                            amountTao=w.amountTao,
+                            maxSlippagePct=w.maxSlippagePct,
+                            slices=1 if is_instant else None,
+                            intervalBlocks=1 if is_instant else 10,
+                            autoPause=not is_instant,
+                            dryRun=w.dryRun,
+                        ),
+                        job_type="Limit",
+                        action_label=f"{w.kind.replace('-', ' ').capitalize()} ({'Instant' if is_instant else 'TWAP'})",
+                    )
+                except ChainUnavailable:
+                    self.storage.update_watcher_status(w.id, "watching")  # Try again next tick.
+                except Exception:
+                    log.exception("Watcher %s triggered but its order was refused", w.id)
+                    self.storage.update_watcher_status(w.id, "paused")
 
     # ---------- High-Level Operations ----------
 
@@ -193,8 +249,7 @@ class ExecutionEngine:
         max_slippage_pct: float = 0.5,
         slices: Optional[int] = None,
     ) -> TradeQuote:
-        pools = await self.client.get_pools(network)
-        pool = next((p for p in pools if p.netuid == netuid), pools[0])
+        pool = require_pool(await self.client.get_live_pools(network), netuid)
         return quote_trade(pool, amount_tao, max_slippage_pct=max_slippage_pct, slices=slices)
 
     async def submit_twap(
@@ -203,6 +258,8 @@ class ExecutionEngine:
         job_type: str = "TWAP",
         action_label: Optional[str] = None,
     ) -> Job:
+        if not req.dryRun:
+            require_live_allowed(req.network)
         quote = await self.get_quote(
             req.network,
             req.netuid,
@@ -210,7 +267,7 @@ class ExecutionEngine:
             max_slippage_pct=req.maxSlippagePct,
             slices=req.slices,
         )
-        block = await self.client.get_current_block(req.network)
+        block = await self.client.get_live_block(req.network)
         job_id = self.storage.next_job_id()
         action = action_label or ("Stake" if req.direction == "stake" else "Unstake")
 
@@ -257,9 +314,12 @@ class ExecutionEngine:
         return self.storage.create_job(job, plan_meta=plan_meta, wallet_key=self.client.wallet_key)
 
     async def build_rebalance_plan(self, req: RebalancePlanRequest) -> RebalancePlan:
+        pool_map = await self.client.get_live_pools(req.network)
+        for target in req.targets:
+            require_pool(pool_map, target.netuid)
         wallet = await self.client.get_wallet(req.network)
-        pools = await self.client.get_pools(req.network)
-        pool_map = {p.netuid: p for p in pools}
+        if not wallet.balancesLive:
+            raise ChainUnavailable("Your staked positions could not be read, so a rebalance cannot be planned.")
         return plan_rebalance(
             staked_by_netuid=wallet.stakedByNetuid,
             targets=req.targets,
@@ -268,10 +328,11 @@ class ExecutionEngine:
         )
 
     async def submit_rebalance(self, req: RebalanceExecuteRequest) -> Job:
+        if not req.dryRun:
+            require_live_allowed(req.network)
         plan = await self.build_rebalance_plan(req)
-        pools = await self.client.get_pools(req.network)
-        pool_map = {p.netuid: p for p in pools}
-        block = await self.client.get_current_block(req.network)
+        pool_map = await self.client.get_live_pools(req.network)
+        block = await self.client.get_live_block(req.network)
 
         slice_specs: list[dict] = []
         netuids: list[int] = []
@@ -298,9 +359,9 @@ class ExecutionEngine:
         status = "dry-run" if req.dryRun else "running"
         if req.dryRun:
             for idx, spec in enumerate(slice_specs, start=1):
-                p = pool_map.get(spec["toNetuid"])
-                price = p.alphaPrice if p else 0.02
-                slip = round(price_impact_pct(p.liquidityTao if p else 1000.0, spec["amountTao"]), 3)
+                p, source = pool_map[spec["toNetuid"]], pool_map[spec["fromNetuid"]]
+                price = p.alphaPrice
+                slip = round(price_impact_pct(min(p.liquidityTao, source.liquidityTao), spec["amountTao"]), 3)
                 log.append(
                     JobSlice(
                         slice=idx,
@@ -333,6 +394,8 @@ class ExecutionEngine:
         return self.storage.create_job(job, plan_meta={"slices": slice_specs}, wallet_key=self.client.wallet_key)
 
     async def create_watcher(self, req: WatcherCreate) -> Watcher:
+        if not req.dryRun:
+            require_live_allowed(req.network)
         watcher = Watcher(
             id=self.storage.next_watcher_id(),
             network=req.network,

@@ -101,22 +101,20 @@ export default function Rebalancer(props: Props) {
           status={status}
           network={network}
           onDryRun={() => {
-            setStatus('dry-run')
             void submitRebalance({
               targets,
               maxSlippagePct: DEFAULT_REBALANCE_SLIPPAGE_PCT,
               intervalBlocks: 25,
               dryRun: true,
-            })
+            }).then((job) => job && setStatus('dry-run'))
           }}
           onExecute={() => {
-            setStatus('queued')
             void submitRebalance({
               targets,
               maxSlippagePct: DEFAULT_REBALANCE_SLIPPAGE_PCT,
               intervalBlocks: 25,
               dryRun: false,
-            })
+            }).then((job) => job && setStatus('queued'))
           }}
           onUseTestnet={() => onNetworkChange?.('testnet')}
           onViewJobs={() => onNavigate?.('/app/jobs')}

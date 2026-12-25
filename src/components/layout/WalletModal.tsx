@@ -12,10 +12,12 @@ type Props = {
 }
 
 export function WalletModal({ open, onClose }: Props) {
-  const { wallet, network, selectWallet, topupSandbox } = useTaoRoute()
+  const { wallet, network, selectWallet, topupSandbox, unlockWallet } = useTaoRoute()
   const [copied, setCopied] = useState(false)
   const [addedFlash, setAddedFlash] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [passphrase, setPassphrase] = useState('')
+  const [unlockError, setUnlockError] = useState('')
 
   useEffect(() => {
     if (!open) return
@@ -31,6 +33,19 @@ export function WalletModal({ open, onClose }: Props) {
   const choose = async (mode: 'sandbox' | 'local', name?: string) => {
     setBusy(true)
     await selectWallet(mode, name)
+    setBusy(false)
+  }
+
+  const handleUnlock = async (event: React.FormEvent) => {
+    event.preventDefault()
+    setBusy(true)
+    setUnlockError('')
+    try {
+      await unlockWallet(wallet.walletName, passphrase)
+    } catch (error) {
+      setUnlockError(error instanceof Error ? error.message : 'Could not unlock this wallet.')
+    }
+    setPassphrase('')
     setBusy(false)
   }
 
@@ -102,6 +117,42 @@ export function WalletModal({ open, onClose }: Props) {
                   {copied ? 'Copied' : 'Copy'}
                 </button>
               </div>
+              {wallet.keyStatus === 'locked' && (
+                <form onSubmit={(event) => void handleUnlock(event)} className="border-t border-line pt-3">
+                  <label htmlFor="wallet-passphrase" className="text-xs text-muted">
+                    Locked. Enter the passphrase to let Lexeme sign until the backend stops.
+                  </label>
+                  <div className="mt-2 flex gap-2">
+                    <input
+                      id="wallet-passphrase"
+                      type="password"
+                      autoComplete="off"
+                      value={passphrase}
+                      aria-invalid={Boolean(unlockError)}
+                      aria-describedby="wallet-unlock-error"
+                      onChange={(event) => setPassphrase(event.target.value)}
+                      className="h-8 min-w-0 flex-1 rounded-lg border border-line bg-raised px-2.5 text-xs text-ink outline-none focus:border-line-strong"
+                    />
+                    <Button size="sm" type="submit" disabled={busy || !passphrase}>
+                      Unlock
+                    </Button>
+                  </div>
+                  <p id="wallet-unlock-error" role="alert" className="mt-1.5 text-xs text-negative">
+                    {unlockError}
+                  </p>
+                </form>
+              )}
+              {wallet.keyStatus === 'plaintext' && (
+                <p className="border-t border-line pt-3 text-xs leading-relaxed text-amber-200">
+                  This key is stored unencrypted. Run{' '}
+                  <code className="font-mono text-ink">lexeme wallet encrypt --name {wallet.walletName}</code>
+                </p>
+              )}
+              {wallet.keyStatus === 'none' && (
+                <p className="border-t border-line pt-3 text-xs leading-relaxed text-muted">
+                  View only. Lexeme has no key file for this wallet, so it cannot sign.
+                </p>
+              )}
             </div>
           )}
 

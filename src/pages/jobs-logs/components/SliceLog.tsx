@@ -202,10 +202,9 @@ function statusLine(job: Job, headBlock: number) {
   const last = job.log[done - 1]?.block ?? headBlock
   switch (job.status) {
     case 'running': {
-      const blocksAhead = headBlock > last ? headBlock - last : 0
-      const wait = Math.floor(blocksAhead / job.intervalBlocks) + 1
-      const next = last + wait * job.intervalBlocks
-      const remainingBlocks = Math.max(1, next - headBlock)
+      const next = last + job.intervalBlocks
+      const remainingBlocks = next - headBlock
+      if (done === 0 || remainingBlocks <= 0) return `Slice ${done + 1} is due now.`
       return `Slice ${done + 1} is due at block ${formatBlock(next)}, in about ${remainingBlocks * blockSeconds}s.`
     }
     case 'paused':

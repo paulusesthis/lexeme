@@ -174,7 +174,7 @@ export function OrderBuilder({
         <div role="status" className="mt-3 text-[13px] leading-5 text-muted">
           {status === 'started' ? (
             <>
-              <span className="text-positive">Slice 1 of {sliceCount} submitted.</span>{' '}
+              <span className="text-positive">TWAP started with {sliceCount} {sliceCount === 1 ? 'slice' : 'slices'}.</span>{' '}
               <TextButton onClick={onViewJobs}>
                 View in Jobs & Logs <ArrowRight className="size-3.5" aria-hidden="true" />
               </TextButton>

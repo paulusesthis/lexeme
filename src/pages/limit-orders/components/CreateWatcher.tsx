@@ -6,7 +6,7 @@ import { Field, Input, Select } from '../../../components/ui/Field'
 import { Segmented } from '../../../components/ui/Segmented'
 import { useTaoRoute } from '../../../context/TaoRouteContext'
 import { cn } from '../../../lib/cn'
-import { formatSigned, formatTao } from '../../../lib/format'
+import { changeTone, formatChange, formatSigned, formatTao } from '../../../lib/format'
 import { quoteTrade } from '../../../lib/trade'
 import { exampleTrade, type NetworkId, type Watcher, type WatcherExecutionMode, type WatcherKind } from '../../../data/mockData'
 import type { TradeDraft } from '../../../types/routes'
@@ -17,7 +17,7 @@ type Props = {
   initialKind: WatcherKind
   trade?: TradeDraft
   network: NetworkId
-  onCreate: (draft: Omit<Watcher, 'id' | 'status'>) => void
+  onCreate: (draft: Omit<Watcher, 'id' | 'status'>) => Promise<boolean>
 }
 
 const LAST_NETUID_KEY = 'lexeme:lastNetuid'
@@ -99,10 +99,11 @@ export function CreateWatcher({ initialKind, trade = exampleTrade, network, onCr
   const slices = !quote ? 0 : isInstant ? 1 : quote.slices
   const instantLossTao = quote ? (amountTao * quote.instantPct) / 100 : 0
 
-  const submit = (event: React.FormEvent) => {
+  const submit = async (event: React.FormEvent) => {
     event.preventDefault()
     if (invalid) return
-    onCreate({ kind, netuid, targetPrice, amountTao, maxSlippagePct, executionMode })
+    const created = await onCreate({ kind, netuid, targetPrice, amountTao, maxSlippagePct, executionMode })
+    if (!created) return
     setConfirmation(
       `${label} watcher (${isInstant ? 'Instant' : 'TWAP'}) on SN${netuid} ${subnet.name} created${network === 'finney' ? ' in dry-run. Nothing will be signed.' : '.'}`
     )
@@ -159,8 +160,8 @@ export function CreateWatcher({ initialKind, trade = exampleTrade, network, onCr
             <p className="flex min-h-8 flex-wrap items-center gap-x-2 gap-y-0.5 text-[12.5px] text-muted sm:h-8 sm:text-[13px]">
               Spot
               <span className="font-mono text-ink">{formatPrice(spot)} TAO</span>
-              <span className={cn('font-mono text-xs', subnet.change24h >= 0 ? 'text-positive' : 'text-negative')}>
-                {formatSigned(subnet.change24h, 1)}%
+              <span className={cn('font-mono text-xs', changeTone(subnet.change24h))}>
+                {formatChange(subnet.change24h)}
               </span>
             </p>
           </Field>

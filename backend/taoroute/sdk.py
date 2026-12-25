@@ -57,7 +57,11 @@ class Router:
         return asyncio.run(coro)
 
     def pools(self) -> list[SubnetPool]:
-        return self._run(self.client.get_pools(self.network))
+        async def load() -> list[SubnetPool]:
+            await self.client.refresh_market_stats(self.network)
+            return await self.client.get_pools(self.network)
+
+        return self._run(load())
 
     def quote(self, netuid: int, amount: float, max_slippage: float = 0.5, slices: Optional[int] = None) -> TradeQuote:
         return self._run(self.engine.get_quote(self.network, netuid, amount, max_slippage, slices))

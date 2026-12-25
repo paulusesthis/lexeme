@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import asyncio
+import os
+import sys
+from contextlib import contextmanager
 from typing import Optional
 
 import typer
@@ -8,8 +11,9 @@ import uvicorn
 from rich.console import Console
 from rich.table import Table
 
-from .config import NetworkId
+from . import keystore
 from .engine import ExecutionEngine
+from .errors import LexemeError, WalletError
 from .models import RebalanceExecuteRequest, TargetWeight, TwapRequest, WatcherCreate
 from .storage import Storage
 from .subtensor_client import SubtensorClient
@@ -21,6 +25,34 @@ app.add_typer(twap_app, name="twap")
 app.add_typer(wallet_app, name="wallet")
 
 console = Console()
+
+
+@contextmanager
+def _friendly_errors():
+    try:
+        yield
+    except LexemeError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1)
+
+
+def _run(coro):
+    with _friendly_errors():
+        return asyncio.run(coro)
+
+
+def _new_passphrase() -> str:
+    configured = os.getenv("LEXEME_WALLET_PASSPHRASE")
+    if configured:
+        return configured
+    if not sys.stdin.isatty():
+        # Some Git Bash windows are not real consoles, and a hidden prompt would hang there.
+        raise WalletError(
+            "This terminal cannot hide typing. Use PowerShell or the VS Code terminal, or set LEXEME_WALLET_PASSPHRASE."
+        )
+    return typer.prompt(
+        f"New passphrase (at least {keystore.MIN_PASSPHRASE_LENGTH} characters)", hide_input=True, confirmation_prompt=True
+    )
 
 
 def _make_engine() -> tuple[SubtensorClient, Storage, ExecutionEngine]:
@@ -39,12 +71,13 @@ def pools(
 
     async def run():
         status = await client.get_status(network)  # type: ignore[arg-type]
+        await client.refresh_market_stats(network)  # type: ignore[arg-type]
         pool_list = await client.get_pools(network)  # type: ignore[arg-type]
         return status, pool_list
 
-    status, pool_list = asyncio.run(run())
+    status, pool_list = _run(run())
     table = Table(
-        title=f"Lexeme Live Pools — {network} (Block #{status.currentBlock:,} · {'LIVE RPC' if status.connected else 'FALLBACK'})"
+        title=f"Lexeme Live Pools — {network} (Block #{status.currentBlock:,} · {'LIVE RPC' if all(p.source == 'live' for p in pool_list) else 'SAMPLE PRICES, RPC UNREACHABLE'})"
     )
     table.add_column("Subnet", style="bold")
     table.add_column("Alpha Price", justify="right")
@@ -62,7 +95,7 @@ def pools(
             f"SN{p.netuid} {p.name}",
             f"{p.alphaPrice:.5f} TAO",
             f"{p.liquidityTao:,.1f} TAO",
-            f"{p.netApy:.1f}%",
+            "-" if p.netApy is None else f"{p.netApy:.1f}%",
             f"-{q.instantPct:.2f}%",
             f"-{q.twapPct:.2f}% ({q.slices}x)",
             f"+{q.savedTao:.2f} TAO",
@@ -78,14 +111,20 @@ def quote(
     network: str = typer.Option("finney", "--network"),
 ):
     """Compare instant swap vs. slippage-capped TWAP for a single trade."""
-    _, _, engine = _make_engine()
-    q = asyncio.run(engine.get_quote(network, netuid, amount, max_slippage))  # type: ignore[arg-type]
+    client, _, engine = _make_engine()
+
+    async def run():
+        await client.refresh_market_stats(network)  # type: ignore[arg-type]
+        return await engine.get_quote(network, netuid, amount, max_slippage)  # type: ignore[arg-type]
+
+    q = _run(run())
     console.print(f"[bold]SN{q.netuid} Quote ({q.amountTao} TAO on {network})[/bold]")
     console.print(f"  Pool Depth:      {q.liquidityTao:,.2f} TAO  (Alpha Spot: {q.alphaPrice:.6f} TAO)")
     console.print(f"  Instant Swap:    [red]-{q.instantPct:.2f}%[/red]")
     console.print(f"  TWAP ({q.slices} slices): [green]-{q.twapPct:.2f}%[/green] ({q.sliceTao:.2f} TAO / slice)")
     console.print(f"  Slippage Saved:  [bold green]+{q.savedTao:.3f} TAO (+{q.savedPct:.2f}%)[/bold green]")
-    console.print(f"  Break-Even:      {q.breakEvenDays:.1f} days  (Effective Net APY: {q.effectiveNetApy:.1f}%)")
+    if q.breakEvenDays is not None and q.effectiveNetApy is not None:
+        console.print(f"  Break-Even:      {q.breakEvenDays:.1f} days  (Effective Net APY: {q.effectiveNetApy:.1f}%)")
 
 
 @twap_app.command("stake")
@@ -110,7 +149,7 @@ def twap_stake(
         intervalBlocks=interval,
         dryRun=dry_run,
     )
-    job = asyncio.run(engine.submit_twap(req))
+    job = _run(engine.submit_twap(req))
     console.print(
         f"[bold green]Created TWAP Job {job.id}[/bold green] "
         f"({job.action} {job.amountTao} TAO on SN{netuid}, {job.totalSlices} slices, status={job.status})"
@@ -139,7 +178,7 @@ def twap_unstake(
         intervalBlocks=interval,
         dryRun=dry_run,
     )
-    job = asyncio.run(engine.submit_twap(req))
+    job = _run(engine.submit_twap(req))
     console.print(
         f"[bold green]Created TWAP Job {job.id}[/bold green] "
         f"({job.action} {job.amountTao} TAO on SN{netuid}, {job.totalSlices} slices, status={job.status})"
@@ -158,7 +197,7 @@ def limit(
 ):
     """Register a local non-custodial price watcher."""
     _, _, engine = _make_engine()
-    w = asyncio.run(
+    w = _run(
         engine.create_watcher(
             WatcherCreate(
                 network=network,  # type: ignore[arg-type]
@@ -187,7 +226,7 @@ def rebalance(
     for pair in targets.split(","):
         nid_s, pct_s = pair.strip().split(":")
         parsed.append(TargetWeight(netuid=int(nid_s), pct=float(pct_s)))
-    job = asyncio.run(
+    job = _run(
         engine.submit_rebalance(
             RebalanceExecuteRequest(
                 network=network,  # type: ignore[arg-type]
@@ -233,38 +272,31 @@ def wallet_create(
     mnemonic: Optional[str] = typer.Option(None, "--mnemonic", help="Optional 12-word mnemonic to import"),
 ):
     """Generate (or import) a real Bittensor SR25519 coldkey stored locally in ~/.bittensor/wallets/."""
-    import json
-    import os
-    from pathlib import Path
-
     try:
         from substrateinterface import Keypair  # type: ignore
     except ImportError:
-        console.print("[red]substrate-interface is not installed in this venv. Use backend/.venv312.[/red]")
+        console.print("[red]substrate-interface is not installed: pip install substrate-interface[/red]")
         raise typer.Exit(1)
 
     phrase = mnemonic.strip() if mnemonic else Keypair.generate_mnemonic()
     kp = Keypair.create_from_mnemonic(phrase, ss58_format=42)
-    wallet_dir = Path(os.path.expanduser(f"~/.bittensor/wallets/{name}"))
-    wallet_dir.mkdir(parents=True, exist_ok=True)
-
-    pub_payload = {
-        "accountId": "0x" + kp.public_key.hex(),
-        "publicKey": "0x" + kp.public_key.hex(),
-        "ss58Address": kp.ss58_address,
-    }
-    (wallet_dir / "coldkeypub.txt").write_text(json.dumps(pub_payload, indent=2), encoding="utf-8")
-    (wallet_dir / "coldkey.lexeme.json").write_text(
-        json.dumps({"ss58Address": kp.ss58_address, "mnemonic": phrase}, indent=2),
-        encoding="utf-8",
-    )
+    with _friendly_errors():
+        wallet_dir = keystore.save_new_key(name, phrase, kp.ss58_address, kp.public_key, _new_passphrase())
 
     console.print(f"[bold green]Created local Bittensor coldkey '{name}'[/bold green]")
     console.print(f"  Path:         {wallet_dir}")
     console.print(f"  SS58 Address: [bold cyan]{kp.ss58_address}[/bold cyan]")
     if not mnemonic:
         console.print(f"  Mnemonic:     [yellow]{phrase}[/yellow]")
-        console.print("  [dim]Save this mnemonic safely. Keys stay 100% local on your machine.[/dim]")
+        console.print("  [dim]Write this down now. It is the only way to recover the wallet if you lose the passphrase.[/dim]")
+
+
+@wallet_app.command("encrypt")
+def wallet_encrypt(name: str = typer.Option("main", "--name", "-n", help="Wallet with an unencrypted Lexeme key")):
+    """Encrypt a key file made by an older version of Lexeme."""
+    with _friendly_errors():
+        keystore.encrypt_existing_key(name, _new_passphrase())
+    console.print(f"[bold green]'{name}' is now encrypted.[/bold green] Unlock it when starting `lexeme serve` or in the web terminal.")
 
 
 @wallet_app.command("list")
@@ -324,4 +356,17 @@ def serve(
     port: int = typer.Option(8000, "--port"),
 ):
     """Start the local Lexeme FastAPI + execution daemon server."""
+    from .api import client
+
+    name = client._selected_wallet_name
+    if client._wallet_mode == "local" and client._key_status(name) == "locked":
+        passphrase = os.getenv("LEXEME_WALLET_PASSPHRASE", "")
+        if not passphrase and sys.stdin.isatty():
+            passphrase = typer.prompt(f"Passphrase for '{name}' (Enter to unlock later)", default="", hide_input=True, show_default=False)
+        if passphrase:
+            with _friendly_errors():
+                client.unlock_wallet(name, passphrase)
+    elif client._wallet_mode == "local" and client._key_status(name) == "plaintext":
+        console.print(f"[yellow]The key for '{name}' is not encrypted. Run: lexeme wallet encrypt --name {name}[/yellow]")
+
     uvicorn.run("taoroute.api:app", host=host, port=port, reload=False)

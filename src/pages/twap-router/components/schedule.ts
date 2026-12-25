@@ -17,7 +17,7 @@ export function buildSchedule(
   return Array.from({ length: quote.slices }, (_, i) => ({
     index: i + 1,
     amountTao: quote.sliceTao,
-    block: baseBlock + (i + 1) * order.intervalBlocks,
+    block: baseBlock + i * order.intervalBlocks,
     impactPct: Math.min(order.maxSlippagePct, i === 0 ? first : rest),
     status: sliceStatus(i, state),
   }))

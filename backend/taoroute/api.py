@@ -1,13 +1,18 @@
 from __future__ import annotations
 
+import secrets
 from contextlib import asynccontextmanager
 from typing import Optional
+from urllib.parse import urlsplit
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
-from .config import NetworkId
+from .config import NetworkId, allowed_hosts, allowed_origins, api_token, public_demo
 from .engine import ExecutionEngine
+from .errors import LexemeError
 from .models import (
     Job,
     NetworkStatus,
@@ -20,6 +25,7 @@ from .models import (
     TwapRequest,
     WalletSelectRequest,
     WalletState,
+    WalletUnlockRequest,
     Watcher,
     WatcherCreate,
 )
@@ -47,10 +53,50 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+DEMO = public_demo()
+TOKEN = "" if DEMO else api_token()
+ALLOWED_ORIGINS = allowed_origins()
+ALLOWED_HOSTS = allowed_hosts()
+
+
+def _refusal(request: Request) -> Optional[tuple[int, str]]:
+    """
+    This API can sign trades, so being on localhost is not enough: any web page can send
+    requests there. Host stops DNS rebinding, Origin stops other sites, and the token
+    stops anything that cannot read this user's files.
+    """
+    host = urlsplit(f"//{request.headers.get('host', '')}").hostname
+    if host not in ALLOWED_HOSTS:
+        return 403, "Host not allowed. Add it to LEXEME_ALLOWED_HOSTS."
+    origin = request.headers.get("origin")
+    if origin is not None and origin not in ALLOWED_ORIGINS:
+        return 403, "Origin not allowed. Add it to LEXEME_ALLOWED_ORIGINS."
+    if request.url.path == "/api/health":
+        return None
+    sent = request.headers.get("authorization", "")
+    if not secrets.compare_digest(sent.encode(), f"Bearer {TOKEN}".encode()):
+        return 401, "Missing or invalid API token."
+    return None
+
+
+@app.middleware("http")
+async def guard(request: Request, call_next):
+    refusal = None if DEMO else _refusal(request)
+    if refusal:
+        return JSONResponse({"detail": refusal[1]}, status_code=refusal[0])
+    return await call_next(request)
+
+
+@app.exception_handler(LexemeError)
+async def lexeme_error(_request: Request, exc: LexemeError):
+    return JSONResponse({"detail": str(exc)}, status_code=exc.status_code)
+
+
+# Added last so it wraps the guard and answers preflight requests itself.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=["*"] if DEMO else sorted(ALLOWED_ORIGINS),
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -68,6 +114,7 @@ async def stats(network: NetworkId = Query("testnet")):
 
 @app.get("/api/subnets", response_model=list[SubnetPool])
 async def subnets(network: NetworkId = Query("finney")):
+    client.refresh_market_stats_soon(network)
     return await client.get_pools(network)
 
 
@@ -79,6 +126,13 @@ async def wallet(network: NetworkId = Query("testnet")):
 @app.post("/api/wallet/select", response_model=WalletState)
 async def select_wallet(req: WalletSelectRequest, network: NetworkId = Query("testnet")):
     client.select_wallet(req.mode, req.walletName)
+    return await client.get_wallet(network)
+
+
+@app.post("/api/wallet/unlock", response_model=WalletState)
+async def unlock_wallet(req: WalletUnlockRequest, network: NetworkId = Query("testnet")):
+    # Key derivation is deliberately slow, so keep it off the event loop.
+    await run_in_threadpool(client.unlock_wallet, req.walletName, req.passphrase)
     return await client.get_wallet(network)
 
 

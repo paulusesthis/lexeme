@@ -27,13 +27,14 @@ Under Bittensor dTAO, every subnet operates a constant-product AMM pool (`Subnet
 
 ### 1. Live Pool Explorer (`Finney` & `Testnet`)
 - Queries live `SubtensorModule::SubnetTAO` and `SubtensorModule::SubnetAlphaIn` storage directly via pure-Python Substrate `Twox128` + `Blake2b128Concat` RPC calls over persistent pooled WebSockets.
-- Displays live Alpha spot price, TAO liquidity depth, validator-adjusted Net APY, and real-time **Instant vs. TWAP** price impact and TAO saved for any trade size.
+- Displays live Alpha spot price, TAO liquidity depth, Net APY from the dividends validators were paid in the latest epoch (after their take), 24h price change, and real-time **Instant vs. TWAP** price impact and TAO saved for any trade size.
 
 ![Lexeme Pool Explorer](docs/images/pools.png)
 
 ### 2. Slippage-Capped TWAP Router
 - Computes the exact constant-product AMM slice schedule needed to keep every fill under your configured `maxSlippagePct` cap (for example, `0.5%`).
-- Spaces fills across blocks (`intervalBlocks`) so pool liquidity can recover between slices.
+- Spaces fills across blocks (`intervalBlocks`) so pool liquidity can recover between slices. The first slice is sent immediately.
+- **On-Chain Price Limit:** Every live slice uses `add_stake_limit`, `remove_stake_limit`, or `move_stake_limit`, so the chain itself rejects a fill past your cap. A rejected slice is retried twice, then the job pauses.
 - **Auto-Pause Guardrail:** Re-quotes live pool depth before every slice and automatically pauses the job if real-time slippage would breach your cap.
 - **Dry-Run Preview:** Simulates the full slice schedule against live reserves before any transaction is signed.
 
@@ -45,9 +46,9 @@ Under Bittensor dTAO, every subnet operates a constant-product AMM pool (`Subnet
 - Enforces live staked-balance and dust guards on Take-Profit and Stop-Loss orders.
 
 ### 4. Multi-Subnet Basket Rebalancer
-- Reads your actual live staked positions per subnet and calculates exact overweight and underweight drift against your target weights.
+- Reads your live staked positions from the chain, wherever they were staked from, and calculates exact overweight and underweight drift against your target weights.
 - Supports presets (`Equal Weight`, `Top 3 Liquidity`, `Match Current`) and custom sliders summing to `100%`.
-- Generates sequenced, slippage-capped `move_stake` and unstake-then-stake rebalance legs with full cost and savings estimates.
+- Generates sequenced, slippage-capped `move_stake_limit` rebalance legs with full cost and savings estimates.
 
 ![Lexeme Basket Rebalancer](docs/images/rebalancer.png)
 
@@ -57,7 +58,7 @@ Under Bittensor dTAO, every subnet operates a constant-product AMM pool (`Subnet
 
 ### 6. Dual Wallet Modes (Testnet Sandbox + Real On-Chain Execution)
 - **Testnet Sandbox:** Starts with `500 TAO` (with one-click `+100 TAO` top-up) against live Bittensor Testnet block heights and pool reserves, so you can test every workflow immediately with zero setup.
-- **Local Coldkey (`~/.bittensor/wallets/`):** Generates or imports real SR25519 Bittensor coldkeys and signs/broadcasts real `SubtensorModule::add_stake`, `remove_stake`, and `move_stake` extrinsics on Bittensor Testnet (with live `System::Account` balance reads and automatic `AlphaBalance` unit conversion).
+- **Local Coldkey (`~/.bittensor/wallets/`):** Generates or imports real SR25519 Bittensor coldkeys and signs/broadcasts real `SubtensorModule` stake, unstake, and move extrinsics on Bittensor Testnet (with live balance and stake reads and automatic `AlphaBalance` unit conversion).
 
 ---
 
@@ -119,7 +120,8 @@ You can test the full UI immediately in **Testnet Sandbox** mode, or execute **r
    ```bash
    lexeme wallet create --name main
    ```
-2. Open the **Wallet** selector in the Lexeme top bar and select **`main`**.
+   You will be asked for a passphrase, which encrypts the key on disk. Write down the mnemonic: it is the only way to recover the wallet if you lose the passphrase.
+2. Open the **Wallet** selector in the Lexeme top bar and select **`main`**, then enter its passphrase to unlock it. The key stays in memory until the backend stops.
 3. Click the **Faucet** button in the top bar (or visit [taoswap.org/testnet-faucet](https://taoswap.org/testnet-faucet)) to fund your Testnet address with free Testnet TAO.
 4. Submit a **TWAP Stake** or **TWAP Unstake** on an active Testnet subnet (e.g., `SN1 Apex`) and inspect the confirmed slices and real block/extrinsic hashes in **Jobs & Logs** (linked directly to Polkadot.js Explorer).
 
@@ -176,6 +178,9 @@ lexeme serve
 ```bash
 # Create a new local SR25519 coldkey (or pass --mnemonic "..." to import one)
 lexeme wallet create --name main
+
+# Encrypt a key made by an older version of Lexeme, which stored it as plain text
+lexeme wallet encrypt --name main
 
 # List discovered local coldkeys and show which wallet is currently active
 lexeme wallet list
@@ -239,8 +244,31 @@ rebalance_job = router.rebalance(targets={1: 50, 64: 50}, max_slippage=0.5)
 ## Security & Non-Custodial Guardrails
 
 - **Local Custody Only:** Private keys and mnemonics are generated and stored strictly on your local filesystem (`~/.bittensor/wallets/`) and are never transmitted to any external server or committed to git.
-- **Mainnet Safety Lock:** Finney Mainnet is locked to **Dry-Run** in the web terminal by default so users can inspect live mainnet liquidity and simulate execution safely without accidental mainnet spends.
-- **Per-Slice Slippage Protection:** Every live slice re-checks pool depth before signing and auto-pauses if market impact exceeds your cap.
+- **Encrypted Keys:** Coldkeys are encrypted with your passphrase (Argon2id + XSalsa20-Poly1305) and are only decrypted in memory. After a restart, live jobs pause at their next slice until you unlock the wallet and resume them.
+- **Mainnet Safety Lock:** Live Finney orders are refused by the API, CLI, SDK, and signer unless the backend runs with `LEXEME_ALLOW_MAINNET=1` and the key is encrypted. The web terminal is always dry-run on mainnet.
+- **Protected Local API:** The API only accepts requests from the local web terminal, and requires a token stored in `backend/data/api-token`. The Vite dev server adds it for you.
+- **Per-Slice Slippage Protection:** Every live slice re-checks pool depth before signing, auto-pauses if market impact exceeds your cap, and carries an on-chain price limit.
+- **No Trading on Stale Data:** If the chain cannot be reached, jobs and watchers wait. The sample prices shown in that state are labelled and never traded on.
+
+### Backend Settings
+
+| Variable | Purpose |
+| --- | --- |
+| `LEXEME_ALLOW_MAINNET=1` | Allow live mainnet orders from the CLI, SDK, and API. |
+| `LEXEME_WALLET_PASSPHRASE` | Unlock the active wallet when `lexeme serve` starts, instead of prompting. |
+| `LEXEME_API_TOKEN` | Use this API token instead of the generated one. |
+| `LEXEME_ALLOWED_ORIGINS`, `LEXEME_ALLOWED_HOSTS` | Extra comma-separated origins and hostnames the API accepts. |
+| `LEXEME_PUBLIC_DEMO=1` | Run a hosted, sandbox-only API with no token, local wallets, or signing. |
+
+---
+
+## Tests
+
+```bash
+pip install -e "./backend[dev]"
+python -m pytest backend
+npm run typecheck
+```
 
 ---
 
@@ -278,7 +306,7 @@ lexeme/
 
 ## Roadmap
 
-- **Mainnet Execution Unlock:** Explicit confirmation flow plus hardware wallet and encrypted coldkey passphrase support for Finney Mainnet execution.
+- **Mainnet Execution in the Web Terminal:** Explicit confirmation flow plus hardware wallet support.
 - **Multi-Validator Smart Routing:** Automatic validator selection weighted by take rate, uptime, and vtrust instead of UID 0 default.
 - **Cross-Subnet Atomic Pathfinding:** Multi-hop routing and emission-weighted auto-rebalancing schedules.
 - **Webhook & Telegram Alerts:** Push notifications on watcher triggers, auto-pauses, and completed TWAP jobs.

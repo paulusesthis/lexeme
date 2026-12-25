@@ -10,28 +10,30 @@ export type Subnet = {
   name: string
   /** Alpha spot price, in TAO. */
   alphaPrice: number
-  /** Alpha price change over 24h, in percent. */
-  change24h: number
+  /** Alpha price change over 24h, in percent. Null when unknown. */
+  change24h: number | null
   /** In-range TAO liquidity in the AMM pool. Drives every slippage quote. */
   liquidityTao: number
-  /** Gross staking yield, in percent. */
-  rawApy: number
-  /** Yield after the 18% validator take, in percent. */
-  netApy: number
+  /** Gross staking yield, in percent. Null when unknown. */
+  rawApy: number | null
+  /** Yield after validator take, in percent. Null when unknown. */
+  netApy: number | null
+  /** "fallback" marks sample prices shown while the chain is unreachable. */
+  source?: 'live' | 'fallback'
 }
 
 /** The first five are the ones previewed on the landing page. */
 export const subnets: Subnet[] = [
-  { netuid: 1, name: 'Apex', alphaPrice: 0.0187, change24h: 2.4, liquidityTao: 1146, rawApy: 61.4, netApy: 50.3 },
-  { netuid: 8, name: 'PTN', alphaPrice: 0.0412, change24h: -1.1, liquidityTao: 1480, rawApy: 74.2, netApy: 60.8 },
-  { netuid: 18, name: 'Zeus', alphaPrice: 0.0093, change24h: 5.8, liquidityTao: 612, rawApy: 98.6, netApy: 80.9 },
-  { netuid: 19, name: 'Vision', alphaPrice: 0.0148, change24h: -0.6, liquidityTao: 985, rawApy: 68.3, netApy: 56.0 },
-  { netuid: 64, name: 'Chutes', alphaPrice: 0.1124, change24h: 3.2, liquidityTao: 2940, rawApy: 42.8, netApy: 35.1 },
-  { netuid: 3, name: 'Templar', alphaPrice: 0.0296, change24h: 1.7, liquidityTao: 874, rawApy: 88.1, netApy: 72.2 },
-  { netuid: 4, name: 'Targon', alphaPrice: 0.0684, change24h: -2.3, liquidityTao: 1920, rawApy: 53.9, netApy: 44.2 },
-  { netuid: 51, name: 'Lium', alphaPrice: 0.0531, change24h: 0.9, liquidityTao: 1735, rawApy: 57.6, netApy: 47.2 },
-  { netuid: 56, name: 'Gradients', alphaPrice: 0.0327, change24h: 4.1, liquidityTao: 1310, rawApy: 64.5, netApy: 52.9 },
-  { netuid: 62, name: 'Ridges', alphaPrice: 0.0458, change24h: -3.5, liquidityTao: 1065, rawApy: 79.3, netApy: 65.0 },
+  { netuid: 1, name: 'Apex', alphaPrice: 0.0187, change24h: null, liquidityTao: 1146, rawApy: null, netApy: null },
+  { netuid: 8, name: 'PTN', alphaPrice: 0.0412, change24h: null, liquidityTao: 1480, rawApy: null, netApy: null },
+  { netuid: 18, name: 'Zeus', alphaPrice: 0.0093, change24h: null, liquidityTao: 612, rawApy: null, netApy: null },
+  { netuid: 19, name: 'Vision', alphaPrice: 0.0148, change24h: null, liquidityTao: 985, rawApy: null, netApy: null },
+  { netuid: 64, name: 'Chutes', alphaPrice: 0.1124, change24h: null, liquidityTao: 2940, rawApy: null, netApy: null },
+  { netuid: 3, name: 'Templar', alphaPrice: 0.0296, change24h: null, liquidityTao: 874, rawApy: null, netApy: null },
+  { netuid: 4, name: 'Targon', alphaPrice: 0.0684, change24h: null, liquidityTao: 1920, rawApy: null, netApy: null },
+  { netuid: 51, name: 'Lium', alphaPrice: 0.0531, change24h: null, liquidityTao: 1735, rawApy: null, netApy: null },
+  { netuid: 56, name: 'Gradients', alphaPrice: 0.0327, change24h: null, liquidityTao: 1310, rawApy: null, netApy: null },
+  { netuid: 62, name: 'Ridges', alphaPrice: 0.0458, change24h: null, liquidityTao: 1065, rawApy: null, netApy: null },
 ]
 
 export function getSubnet(netuid: number): Subnet {

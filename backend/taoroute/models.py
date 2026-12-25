@@ -17,11 +17,12 @@ class SubnetPool(BaseModel):
     netuid: int
     name: str
     alphaPrice: float
-    change24h: float = 0.0
+    # None means "not known", never zero.
+    change24h: Optional[float] = None
     liquidityTao: float
     alphaReserve: float = 0.0
-    rawApy: float = 0.0
-    netApy: float = 0.0
+    rawApy: Optional[float] = None
+    netApy: Optional[float] = None
     emissionPct: float = 0.0
     source: Literal["live", "fallback"] = "live"
 
@@ -43,6 +44,11 @@ class WalletState(BaseModel):
     custody: str = "Non-Custodial"
     stakedByNetuid: dict[int, float] = Field(default_factory=dict)
     walletReady: bool = False
+    keyStatus: Literal["none", "plaintext", "locked", "unlocked"] = "none"
+    # False when the chain could not be read, so balances may be missing or old.
+    balancesLive: bool = True
+    # Stake on root or on subnets Lexeme does not list. Shown, never traded.
+    otherStakedTao: float = 0.0
     network: NetworkId = "testnet"
     availableLocalWallets: list[LocalWalletInfo] = Field(default_factory=list)
 
@@ -50,6 +56,11 @@ class WalletState(BaseModel):
 class WalletSelectRequest(BaseModel):
     mode: Literal["sandbox", "local"]
     walletName: Optional[str] = None
+
+
+class WalletUnlockRequest(BaseModel):
+    walletName: str
+    passphrase: str
 
 
 class NetworkStatus(BaseModel):
@@ -73,8 +84,8 @@ class TradeQuote(BaseModel):
     savedPct: float
     savedTao: float
     roundTripSlippagePct: float
-    effectiveNetApy: float
-    breakEvenDays: float
+    effectiveNetApy: Optional[float] = None
+    breakEvenDays: Optional[float] = None
 
 
 class TwapRequest(BaseModel):

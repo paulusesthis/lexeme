@@ -8,7 +8,7 @@ import { SubnetName } from '../../components/ui/SubnetName'
 import { Table, Td, Th, Tr } from '../../components/ui/Table'
 import { useTaoRoute } from '../../context/TaoRouteContext'
 import { cn } from '../../lib/cn'
-import { formatNumber, formatSigned, formatTao } from '../../lib/format'
+import { changeTone, formatChange, formatNumber, formatPct, formatTao } from '../../lib/format'
 import type { AppScreenProps } from '../../types/routes'
 
 const SEGMENT_COLORS = [
@@ -41,11 +41,12 @@ export default function Portfolio({ network = 'testnet', onNetworkChange, onNavi
     sharePct: visibleStakedTao > 0 ? (pos.amountTao / visibleStakedTao) * 100 : 0,
   }))
 
-  const totalValueTao = wallet.freeTao + wallet.stakedTao
-  const weightedNetApy =
-    visibleStakedTao > 0
-      ? positions.reduce((sum, pos) => sum + pos.subnet.netApy * (pos.amountTao / visibleStakedTao), 0)
-      : 0
+  const totalValueTao = wallet.freeTao + wallet.stakedTao + wallet.otherStakedTao
+  // One unknown yield makes the average unknown; leaving it out would overstate the rest.
+  const weightedNetApy = positions.reduce<number | null>(
+    (sum, pos) => (sum === null || pos.subnet.netApy === null ? null : sum + pos.subnet.netApy * (pos.sharePct / 100)),
+    0
+  )
 
   return (
     <AppShell
@@ -85,11 +86,17 @@ export default function Portfolio({ network = 'testnet', onNetworkChange, onNavi
         <Stat label="Free TAO" value={formatTao(wallet.freeTao)} loading={loading} />
         <Stat
           label="Weighted Net APY"
-          value={positions.length > 0 ? `${weightedNetApy.toFixed(1)}%` : '0.0%'}
-          positive={!loading && weightedNetApy > 0}
+          value={formatPct(weightedNetApy)}
+          positive={!loading && (weightedNetApy ?? 0) > 0}
           loading={loading}
         />
       </dl>
+      {!loading && wallet.otherStakedTao > 0 && (
+        <p className="mt-3 text-[13px] text-muted">
+          Total Value includes <span className="font-mono text-ink">{formatTao(wallet.otherStakedTao)}</span> staked on
+          root or on subnets Lexeme does not trade.
+        </p>
+      )}
 
       <Card className="mt-6">
         <CardHeader title="Staked Positions">
@@ -144,13 +151,13 @@ export default function Portfolio({ network = 'testnet', onNetworkChange, onNavi
                       <span
                         className={cn(
                           'ml-2 text-xs',
-                          pos.subnet.change24h >= 0 ? 'text-positive' : 'text-negative'
+                          changeTone(pos.subnet.change24h)
                         )}
                       >
-                        {formatSigned(pos.subnet.change24h, 1)}%
+                        {formatChange(pos.subnet.change24h)}
                       </span>
                     </Td>
-                    <Td numeric>{pos.subnet.netApy.toFixed(1)}%</Td>
+                    <Td numeric>{formatPct(pos.subnet.netApy)}</Td>
                     <Td className="pl-6">
                       <div className="flex items-center gap-2.5">
                         <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/[0.07]">
@@ -230,7 +237,7 @@ export default function Portfolio({ network = 'testnet', onNetworkChange, onNavi
                     <div>
                       <dt className="text-[11px] text-muted">Net APY</dt>
                       <dd className="mt-0.5 font-mono text-[12.5px] text-ink">
-                        {pos.subnet.netApy.toFixed(1)}%
+                        {formatPct(pos.subnet.netApy)}
                       </dd>
                     </div>
                   </dl>

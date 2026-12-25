@@ -26,6 +26,11 @@ export type WalletResponse = {
   custody: string
   stakedByNetuid: Record<number, number>
   walletReady: boolean
+  keyStatus: 'none' | 'plaintext' | 'locked' | 'unlocked'
+  /** False when the chain could not be read, so balances may be missing or old. */
+  balancesLive: boolean
+  /** Stake on root or on subnets Lexeme does not list. */
+  otherStakedTao: number
   network: NetworkId
   availableLocalWallets: LocalWalletInfo[]
 }
@@ -48,7 +53,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     ...init,
   })
   if (!res.ok) {
-    throw new Error(`API ${res.status}: ${await res.text()}`)
+    const body = (await res.json().catch(() => null)) as { detail?: unknown } | null
+    throw new Error(typeof body?.detail === 'string' ? body.detail : `The Lexeme backend returned an error (${res.status}).`)
   }
   return res.json() as Promise<T>
 }
@@ -63,6 +69,8 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(body),
     }),
+  unlockWallet: (body: { walletName: string; passphrase: string }, network: NetworkId) =>
+    request<WalletResponse>(`/api/wallet/unlock?network=${network}`, { method: 'POST', body: JSON.stringify(body) }),
   resetSandbox: (seedPortfolio: boolean, network: NetworkId) =>
     request<WalletResponse>(`/api/wallet/sandbox/reset?seedPortfolio=${seedPortfolio}&network=${network}`, {
       method: 'POST',

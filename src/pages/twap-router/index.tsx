@@ -87,8 +87,7 @@ export default function TwapRouter(props: Props) {
   const slices = buildSchedule(quote, order, status, currentBlock)
 
   const runOrder = async (dryRun: boolean) => {
-    setStatus(dryRun ? 'dry-run' : 'started')
-    await submitTwap({
+    const job = await submitTwap({
       direction: order.side,
       netuid: order.netuid,
       amountTao,
@@ -97,6 +96,7 @@ export default function TwapRouter(props: Props) {
       autoPause: order.autoPause,
       dryRun,
     })
+    if (job) setStatus(dryRun ? 'dry-run' : 'started')
   }
 
   return (

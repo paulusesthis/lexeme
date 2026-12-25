@@ -4,7 +4,7 @@ import { Button } from '../../../components/ui/Button'
 import { SavePill } from '../../../components/ui/Pill'
 import { SubnetName } from '../../../components/ui/SubnetName'
 import { Table, Td, Th, Tr } from '../../../components/ui/Table'
-import { formatNumber, formatSigned } from '../../../lib/format'
+import { formatNumber, formatPct, formatSigned } from '../../../lib/format'
 import type { TradeQuote } from '../../../lib/trade'
 import type { Subnet } from '../../../data/mockData'
 
@@ -47,9 +47,9 @@ export function PoolTable({ pools, onRoute, className }: PoolsProps) {
               <Td numeric>{subnet.alphaPrice.toFixed(4)}</Td>
               <Td numeric>{formatNumber(subnet.liquidityTao)}</Td>
               <Td numeric className="text-muted">
-                {subnet.rawApy.toFixed(1)}%
+                {formatPct(subnet.rawApy)}
               </Td>
-              <Td numeric>{subnet.netApy.toFixed(1)}%</Td>
+              <Td numeric>{formatPct(subnet.netApy)}</Td>
               <Td numeric className={quote.instantPct > 0 ? 'text-negative' : 'text-muted'}>
                 {formatSigned(0 - quote.instantPct)}%
               </Td>

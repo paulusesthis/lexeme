@@ -14,6 +14,27 @@ def price_impact_pct(liquidity_tao: float, amount_tao: float) -> float:
     return (amount_tao / (liquidity_tao + amount_tao)) * 100.0
 
 
+def stake_limit_price(spot: float, max_slippage_pct: float) -> float:
+    """
+    Highest pool price a stake may end on. The chain limits the *final* price, which moves
+    about twice as far as the average fill, so the cap is squared to bound the average.
+    """
+    return spot / (1.0 - max_slippage_pct / 100.0) ** 2
+
+
+def unstake_limit_price(spot: float, max_slippage_pct: float) -> float:
+    """Lowest pool price an unstake may end on. See stake_limit_price."""
+    return spot * (1.0 - max_slippage_pct / 100.0) ** 2
+
+
+def move_limit_price(from_spot: float, to_spot: float, max_slippage_pct: float) -> float:
+    """
+    Lowest acceptable origin/destination rate. Here the chain limits the *average* rate,
+    and a move crosses two pools, so the cap applies once to each.
+    """
+    return (from_spot / to_spot) * (1.0 - max_slippage_pct / 100.0) ** 2
+
+
 def quote_trade(
     pool: SubnetPool,
     amount_tao: float,
@@ -44,9 +65,8 @@ def quote_trade(
 
     # Round-trip (entry + exit) slippage cost against annual net APY
     round_trip_pct = twap_pct * 2.0
-    effective_net_apy = max(0.0, pool.netApy - round_trip_pct)
-    daily_yield_pct = pool.netApy / 365.0 if pool.netApy > 0 else 0.0
-    break_even_days = round(round_trip_pct / daily_yield_pct, 1) if daily_yield_pct > 0 else 0.0
+    effective_net_apy = None if pool.netApy is None else round(max(0.0, pool.netApy - round_trip_pct), 2)
+    break_even_days = round(round_trip_pct / (pool.netApy / 365.0), 1) if pool.netApy else None
 
     return TradeQuote(
         netuid=pool.netuid,
@@ -60,7 +80,7 @@ def quote_trade(
         savedPct=round(saved_pct, 3),
         savedTao=round(saved_tao, 4),
         roundTripSlippagePct=round(round_trip_pct, 3),
-        effectiveNetApy=round(effective_net_apy, 2),
+        effectiveNetApy=effective_net_apy,
         breakEvenDays=break_even_days,
     )
 
@@ -135,7 +155,7 @@ def plan_rebalance(
             move,
             max_slippage_pct=max_slippage_pct,
         )
-        leg_slices = max(1, min(q.slices, max(2, math.ceil(move / 2.0))))
+        leg_slices = q.slices
         est_slip = round(price_impact_pct(bottleneck_liq, move / leg_slices) * 1.4, 3)
 
         legs.append(

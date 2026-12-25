@@ -117,12 +117,24 @@ class Storage:
                 (key, json.dumps(value)),
             )
 
+    def _next_id(self, table: str, prefix: str, first: int) -> str:
+        """Hand out IDs from a counter that never goes back, so deleting rows cannot cause a clash."""
+        key = f"next_id:{table}"
+        with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")  # The CLI and daemon share this file.
+            row = conn.execute("SELECT value_json FROM kv_state WHERE key = ?", (key,)).fetchone()
+            highest = conn.execute(f"SELECT MAX(CAST(SUBSTR(id, 3) AS INTEGER)) AS n FROM {table}").fetchone()["n"]
+            number = max(first, int(json.loads(row["value_json"])) if row else 0, (highest or 0) + 1)
+            conn.execute(
+                "INSERT INTO kv_state (key, value_json) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json",
+                (key, json.dumps(number + 1)),
+            )
+        return f"{prefix}-{number}"
+
     # ---------- Jobs ----------
 
     def next_job_id(self) -> str:
-        with self._connect() as conn:
-            row = conn.execute("SELECT COUNT(*) AS c FROM jobs").fetchone()
-            return f"J-{2050 + int(row['c'])}"
+        return self._next_id("jobs", "J", 2050)
 
     def create_job(self, job: Job, plan_meta: Optional[dict] = None, wallet_key: str = "sandbox") -> Job:
         with self._connect() as conn:
@@ -265,9 +277,7 @@ class Storage:
     # ---------- Watchers ----------
 
     def next_watcher_id(self) -> str:
-        with self._connect() as conn:
-            row = conn.execute("SELECT COUNT(*) AS c FROM watchers").fetchone()
-            return f"W-{120 + int(row['c'])}"
+        return self._next_id("watchers", "W", 120)
 
     def create_watcher(self, watcher: Watcher, wallet_key: str = "sandbox") -> Watcher:
         with self._connect() as conn:

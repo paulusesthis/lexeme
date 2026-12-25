@@ -3,7 +3,7 @@ import React from 'react'
 import { Button } from '../../../components/ui/Button'
 import { SavePill } from '../../../components/ui/Pill'
 import { SubnetName } from '../../../components/ui/SubnetName'
-import { formatNumber, formatSigned } from '../../../lib/format'
+import { formatNumber, formatPct, formatSigned } from '../../../lib/format'
 import type { PoolsProps } from './PoolTable'
 
 /** The pools table on narrow screens: one stacked row per subnet, nothing scrolls sideways. */
@@ -20,8 +20,8 @@ export function PoolList({ pools, onRoute, className }: PoolsProps) {
           <dl className="mt-3.5 grid grid-cols-3 gap-x-2.5 gap-y-3 sm:mt-4 sm:grid-cols-6 sm:gap-x-3">
             <Figure label="Alpha Price" value={subnet.alphaPrice.toFixed(4)} />
             <Figure label="Liquidity" value={formatNumber(subnet.liquidityTao)} />
-            <Figure label="Raw APY" value={`${subnet.rawApy.toFixed(1)}%`} />
-            <Figure label="Net APY" value={`${subnet.netApy.toFixed(1)}%`} />
+            <Figure label="Raw APY" value={formatPct(subnet.rawApy)} />
+            <Figure label="Net APY" value={formatPct(subnet.netApy)} />
             <Figure
               label="Instant"
               value={`${formatSigned(0 - quote.instantPct)}%`}

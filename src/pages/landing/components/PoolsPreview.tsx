@@ -4,7 +4,7 @@ import { SavePill } from '../../../components/ui/Pill'
 import { SubnetName } from '../../../components/ui/SubnetName'
 import { Table, Td, Th, Tr } from '../../../components/ui/Table'
 import { useTaoRoute } from '../../../context/TaoRouteContext'
-import { formatNumber } from '../../../lib/format'
+import { formatNumber, formatPct } from '../../../lib/format'
 import { quoteTrade } from '../../../lib/trade'
 import { exampleTrade } from '../../../data/mockData'
 import type { Navigate } from '../../../types/routes'
@@ -45,7 +45,7 @@ export function PoolsPreview({ onNavigate }: { onNavigate?: Navigate }) {
                   <div className="min-w-24 md:min-w-0">
                     <SubnetName netuid={subnet.netuid} />
                     <div className="mt-0.5 font-mono text-[11px] text-muted md:hidden">
-                      {formatNumber(subnet.netApy, 1)}% net APY
+                      {formatPct(subnet.netApy)} net APY
                     </div>
                   </div>
                   <SavePill pct={quoteTrade(subnet.liquidityTao, exampleTrade.amountTao).savedPct} />
@@ -58,10 +58,10 @@ export function PoolsPreview({ onNavigate }: { onNavigate?: Navigate }) {
                 {formatNumber(subnet.liquidityTao)} <span className="text-muted">TAO</span>
               </Td>
               <Td numeric className="hidden text-muted md:table-cell">
-                {formatNumber(subnet.rawApy, 1)}%
+                {formatPct(subnet.rawApy)}
               </Td>
               <Td numeric className="hidden md:table-cell">
-                {formatNumber(subnet.netApy, 1)}%
+                {formatPct(subnet.netApy)}
               </Td>
               <Td className="text-right">
                 <RowLink label={`SN${subnet.netuid} ${subnet.name}`} onClick={open}>

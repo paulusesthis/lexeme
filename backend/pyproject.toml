@@ -15,10 +15,12 @@ dependencies = [
     "pydantic>=2.7.0",
     "typer>=0.12.0",
     "rich>=13.0.0",
+    "pynacl>=1.5.0",
 ]
 
 [project.optional-dependencies]
 bittensor = ["bittensor>=9.0.0"]
+dev = ["pytest>=8.0.0"]
 
 [project.scripts]
 lexeme = "taoroute.cli:app"
@@ -27,3 +29,6 @@ taoroute = "taoroute.cli:app"
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["lexeme*", "taoroute*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

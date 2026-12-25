@@ -96,8 +96,15 @@ type TaoRouteContextValue = {
   watchers: Watcher[]
   activeJobsCount: number
   slippageSaved30dTao: number
+  /** False while the backend is only able to show sample prices. */
+  pricesLive: boolean
+  /** The last action that failed, in words the user can act on. */
+  actionError: string | null
+  clearActionError: () => void
   refreshAll: () => Promise<void>
   selectWallet: (mode: 'sandbox' | 'local', walletName?: string) => Promise<void>
+  /** Rejects with the reason, so the form can show it. */
+  unlockWallet: (walletName: string, passphrase: string) => Promise<void>
   resetSandbox: (seedPortfolio?: boolean) => Promise<void>
   topupSandbox: (amount?: number) => Promise<void>
   submitTwap: (params: {
@@ -117,7 +124,7 @@ type TaoRouteContextValue = {
     amountTao: number
     maxSlippagePct: number
     executionMode?: 'twap' | 'instant'
-  }) => Promise<void>
+  }) => Promise<boolean>
   toggleWatcher: (id: string, nextStatus: 'watching' | 'paused') => Promise<void>
   deleteWatcher: (id: string) => Promise<void>
   submitRebalance: (params: {
@@ -158,6 +165,9 @@ export function TaoRouteProvider({
       custody: walletHint?.custody ?? 'Testnet Sandbox',
       stakedByNetuid: {},
       walletReady: false,
+      keyStatus: 'none',
+      balancesLive: true,
+      otherStakedTao: 0,
       network,
       availableLocalWallets: [],
     }
@@ -165,6 +175,7 @@ export function TaoRouteProvider({
   const [jobs, setJobs] = useState<Job[]>(initialCache?.jobs ?? [])
   const [watchers, setWatchers] = useState<Watcher[]>(initialCache?.watchers ?? [])
   const [slippageSaved30dTao, setSlippageSaved30dTao] = useState(initialCache?.slippageSaved30dTao ?? 0)
+  const [actionError, setActionError] = useState<string | null>(null)
   const requestIdRef = useRef(0)
   const activeNetworkRef = useRef<NetworkId>(network)
   activeNetworkRef.current = network
@@ -244,14 +255,22 @@ export function TaoRouteProvider({
         netuid,
         name: `Subnet ${netuid}`,
         alphaPrice: 0.01,
-        change24h: 0,
+        change24h: null,
         liquidityTao: 1000,
-        rawApy: 0,
-        netApy: 0,
+        rawApy: null,
+        netApy: null,
       }
     },
     [subnets]
   )
+
+  /** Say what went wrong, then reload so nothing on screen claims a change that did not happen. */
+  const reportFailure = (error: unknown) => {
+    // fetch rejects with a TypeError when the server cannot be reached at all.
+    const unreachable = error instanceof TypeError || !(error instanceof Error)
+    setActionError(unreachable ? 'Could not reach the Lexeme backend. Nothing was changed.' : error.message)
+    void refreshAll()
+  }
 
   const submitTwap: TaoRouteContextValue['submitTwap'] = async (params) => {
     try {
@@ -259,7 +278,8 @@ export function TaoRouteProvider({
       setJobs((prev) => [created, ...prev.filter((j) => j.id !== created.id)])
       void refreshAll()
       return created
-    } catch {
+    } catch (error) {
+      reportFailure(error)
       return null
     }
   }
@@ -271,8 +291,8 @@ export function TaoRouteProvider({
       else if (status === 'running') await api.resumeJob(id)
       else if (status === 'aborted') await api.abortJob(id)
       await refreshAll()
-    } catch {
-      // Keep optimistic update if offline
+    } catch (error) {
+      reportFailure(error)
     }
   }
 
@@ -284,11 +304,10 @@ export function TaoRouteProvider({
         dryRun: network === 'finney',
       })
       setWatchers((prev) => [created, ...prev])
-    } catch {
-      setWatchers((prev) => [
-        { ...params, id: `W-${120 + prev.length}`, status: 'watching' },
-        ...prev,
-      ])
+      return true
+    } catch (error) {
+      reportFailure(error)
+      return false
     }
   }
 
@@ -297,8 +316,8 @@ export function TaoRouteProvider({
     try {
       if (nextStatus === 'paused') await api.pauseWatcher(id)
       else await api.resumeWatcher(id)
-    } catch {
-      // Optimistic fallback
+    } catch (error) {
+      reportFailure(error)
     }
   }
 
@@ -306,8 +325,8 @@ export function TaoRouteProvider({
     setWatchers((prev) => prev.filter((w) => w.id !== id))
     try {
       await api.deleteWatcher(id)
-    } catch {
-      // Optimistic fallback
+    } catch (error) {
+      reportFailure(error)
     }
   }
 
@@ -317,7 +336,8 @@ export function TaoRouteProvider({
       setJobs((prev) => [created, ...prev.filter((j) => j.id !== created.id)])
       void refreshAll()
       return created
-    } catch {
+    } catch (error) {
+      reportFailure(error)
       return null
     }
   }
@@ -335,9 +355,13 @@ export function TaoRouteProvider({
         // Ignore
       }
       await refreshAll()
-    } catch {
-      // Offline fallback
+    } catch (error) {
+      reportFailure(error)
     }
+  }
+
+  const unlockWallet: TaoRouteContextValue['unlockWallet'] = async (walletName, passphrase) => {
+    setWallet(await api.unlockWallet({ walletName, passphrase }, network))
   }
 
   const resetSandbox: TaoRouteContextValue['resetSandbox'] = async (seedPortfolio = false) => {
@@ -345,8 +369,8 @@ export function TaoRouteProvider({
       const updated = await api.resetSandbox(seedPortfolio, network)
       setWallet(updated)
       await refreshAll()
-    } catch {
-      // Offline fallback
+    } catch (error) {
+      reportFailure(error)
     }
   }
 
@@ -355,11 +379,12 @@ export function TaoRouteProvider({
       const updated = await api.topupSandbox(amount, network)
       setWallet(updated)
       await refreshAll()
-    } catch {
-      // Offline fallback
+    } catch (error) {
+      reportFailure(error)
     }
   }
 
+  const pricesLive = !subnets.some((s) => s.source === 'fallback')
   const activeJobsCount = jobs.filter((j) => j.status === 'running' || j.status === 'paused').length
 
   return (
@@ -378,8 +403,12 @@ export function TaoRouteProvider({
         watchers,
         activeJobsCount,
         slippageSaved30dTao,
+        pricesLive,
+        actionError,
+        clearActionError: () => setActionError(null),
         refreshAll,
         selectWallet,
+        unlockWallet,
         resetSandbox,
         topupSandbox,
         submitTwap,

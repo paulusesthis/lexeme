@@ -61,9 +61,7 @@ export default function LimitOrders(props: Props) {
           initialKind={(trade?.watcherKind ?? orderType) as WatcherKind}
           trade={trade}
           network={network}
-          onCreate={(draft) => {
-            void createWatcher(draft)
-          }}
+          onCreate={createWatcher}
         />
         <ActiveWatchers watchers={activeWatchers} onChange={handleWatchersChange} />
       </div>
