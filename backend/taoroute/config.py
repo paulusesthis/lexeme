@@ -23,6 +23,12 @@ DEFAULT_VALIDATOR_TAKE = 0.18
 DEFAULT_MAX_SLIPPAGE_PCT = 0.5
 CARRY_FACTOR = 0.015
 MIN_TWAP_SLICES = 1
+# Every slice is stored and shown, so an unbounded order could exhaust memory. Keep in step with src/lib/trade.ts.
+MAX_SLICES = 2000
+TAO_SUPPLY = 21_000_000
+# Per visitor on the hosted demo, which anyone can call.
+DEMO_MAX_ACTIVE = 20
+DEMO_KEPT_JOBS = 50
 
 DATA_DIR = Path(os.getenv("TAOROUTE_DATA_DIR", Path(__file__).resolve().parent.parent / "data"))
 DATA_DIR.mkdir(parents=True, exist_ok=True)

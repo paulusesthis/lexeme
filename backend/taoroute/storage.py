@@ -48,6 +48,7 @@ class Storage:
                     dry_run INTEGER NOT NULL DEFAULT 1,
                     pause_reason TEXT,
                     plan_json TEXT,
+                    in_flight INTEGER NOT NULL DEFAULT 0,
                     created_at TEXT NOT NULL
                 );
 
@@ -96,6 +97,8 @@ class Storage:
             if "wallet_key" not in cols:
                 conn.execute("ALTER TABLE watchers ADD COLUMN wallet_key TEXT NOT NULL DEFAULT 'sandbox'")
 
+            if "in_flight" not in job_cols:
+                conn.execute("ALTER TABLE jobs ADD COLUMN in_flight INTEGER NOT NULL DEFAULT 0")
             for table, columns in (("jobs", job_cols), ("watchers", cols)):
                 if "number" not in columns:
                     conn.execute(f"ALTER TABLE {table} ADD COLUMN number INTEGER NOT NULL DEFAULT 0")
@@ -237,6 +240,23 @@ class Storage:
     def append_slice(self, job_id: str, s: JobSlice) -> None:
         with self._connect() as conn:
             self._insert_slice(conn, job_id, s)
+            conn.execute("UPDATE jobs SET in_flight = 0 WHERE id = ?", (job_id,))
+
+    def set_in_flight(self, job_id: str, slice_number: int) -> None:
+        """Note which slice is being sent, or 0 for none, so a crash mid-send is noticed on restart."""
+        with self._connect() as conn:
+            conn.execute("UPDATE jobs SET in_flight = ? WHERE id = ?", (slice_number, job_id))
+
+    def prune_finished_jobs(self, wallet_key: str, keep: int) -> None:
+        with self._connect() as conn:
+            old = conn.execute(
+                "SELECT id FROM jobs WHERE wallet_key = ? AND status NOT IN ('running', 'paused') "
+                "ORDER BY number DESC LIMIT -1 OFFSET ?",
+                (wallet_key, keep),
+            ).fetchall()
+            for row in old:
+                conn.execute("DELETE FROM job_slices WHERE job_id = ?", (row["id"],))
+                conn.execute("DELETE FROM jobs WHERE id = ?", (row["id"],))
 
     def update_job_status(self, job_id: str, status: JobStatus, pause_reason: Optional[str] = None) -> Optional[Job]:
         with self._connect() as conn:
@@ -304,6 +324,7 @@ class Storage:
             id=row["id"],
             number=row["number"],
             walletKey=row["wallet_key"],
+            inFlight=row["in_flight"],
             type=row["type"],
             action=row["action"],
             netuids=json.loads(row["netuids_json"]),

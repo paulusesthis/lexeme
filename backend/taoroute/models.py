@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Literal, Optional
 from pydantic import BaseModel, Field, computed_field
 
-from .config import NetworkId
+from .config import TAO_SUPPLY, NetworkId
 
 WatcherKind = Literal["limit-stake", "take-profit", "stop-loss"]
 WatcherStatus = Literal["watching", "paused", "triggered"]
@@ -92,7 +92,7 @@ class TwapRequest(BaseModel):
     network: NetworkId = "testnet"
     direction: TradeDirection = "stake"
     netuid: int
-    amountTao: float = Field(..., gt=0)
+    amountTao: float = Field(..., gt=0, le=TAO_SUPPLY)
     maxSlippagePct: float = Field(0.5, gt=0, le=20)
     slices: Optional[int] = Field(None, ge=1, le=200)
     intervalBlocks: int = Field(10, ge=1, le=500)
@@ -106,7 +106,7 @@ class WatcherCreate(BaseModel):
     kind: WatcherKind
     netuid: int
     targetPrice: float = Field(..., gt=0)
-    amountTao: float = Field(..., gt=0)
+    amountTao: float = Field(..., gt=0, le=TAO_SUPPLY)
     maxSlippagePct: float = Field(0.5, gt=0, le=20)
     executionMode: ExecutionMode = "twap"
     dryRun: bool = True
@@ -180,6 +180,8 @@ class Job(BaseModel):
     id: str  # Internal and unique across wallets. Show label instead.
     number: int = 0  # Set when saved
     walletKey: str = Field("", exclude=True)
+    # The slice being sent right now. Still set after a restart if Lexeme stopped mid-send.
+    inFlight: int = Field(0, exclude=True)
     type: JobType
     action: str
     netuids: list[int]

@@ -19,6 +19,9 @@ export function priceImpactPct(liquidityTao: number, amountTao: number) {
   return (amountTao / (liquidityTao + amountTao)) * 100
 }
 
+/** The most slices one order may have. The backend refuses more; keep in step with config.py. */
+export const MAX_SLICES = 2000
+
 /** Whether slicing saves enough to show: at least 0.1% once rounded. */
 export const hasSaving = (savedPct: number) => savedPct >= 0.05
 

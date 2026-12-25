@@ -25,7 +25,15 @@ from .config import (
     mainnet_enabled,
     public_demo,
 )
-from .errors import ChainUnavailable, LexemeError, MainnetLocked, SlippageExceeded, WalletError
+from .errors import (
+    ChainUnavailable,
+    InvalidOrder,
+    LexemeError,
+    MainnetLocked,
+    SlippageExceeded,
+    WalletError,
+    WalletSwitched,
+)
 from .models import LocalWalletInfo, NetworkStatus, SubnetPool, WalletState
 
 log = logging.getLogger("lexeme")
@@ -33,6 +41,9 @@ log = logging.getLogger("lexeme")
 RAO = 1_000_000_000
 BLOCKS_PER_DAY = 86400 // BLOCK_SECONDS
 MARKET_STATS_TTL = 600.0
+MARKET_STATS_RETRY = 30.0
+MARKET_STATS_MAX_AGE = 7200.0
+MAX_SHOWN_APY = 10_000.0
 SANDBOX_START_TAO = 500.0
 
 # Whose sandbox the current request or daemon tick is for. Only set on the hosted demo.
@@ -246,6 +257,41 @@ def pick_unstake_position(positions: list[StakePosition], netuid: int, alpha_rao
     raise LexemeError(f"No single validator position on SN{netuid} is large enough for this slice.")
 
 
+def compound_pct(rate: float, periods: float) -> Optional[float]:
+    """A year of compounding, in percent. None when one odd epoch makes the result meaningless."""
+    try:
+        pct = ((1.0 + rate) ** periods - 1.0) * 100.0
+    except OverflowError:
+        return None
+    return round(pct, 1) if pct <= MAX_SHOWN_APY else None
+
+
+def split_sale(positions: list[StakePosition], alpha_rao: int, slice_rao: int) -> list[tuple[str, int]]:
+    """
+    Divide a sale into slices of at most slice_rao, each from a single validator, because one
+    transaction can only sell one validator's stake. Largest positions go first.
+    """
+    slices: list[tuple[str, int]] = []
+    for position in sorted(positions, key=lambda p: -p.alpha_rao):
+        take = min(position.alpha_rao, alpha_rao)
+        if take <= 0:
+            break
+        # Tolerate rounding, so an even split does not gain a sliver of an extra slice.
+        count = max(1, math.ceil(take / max(1, slice_rao) - 0.001))
+        base, extra = divmod(take, count)
+        slices += [(position.hotkey, base + (1 if i < extra else 0)) for i in range(count)]
+        alpha_rao -= take
+    return slices
+
+
+def sale_size(held_rao: int, wanted_rao: int, netuid: int) -> int:
+    """How much to sell when `wanted_rao` came from a TAO value, which drifts with the price."""
+    if wanted_rao > held_rao * 1.02:
+        raise InvalidOrder(f"You do not have that much staked on SN{netuid}.")
+    # Close enough to everything means everything, rather than leaving a crumb behind.
+    return held_rao if wanted_rao >= held_rao * 0.999 else wanted_rao
+
+
 _B58_ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
 
 
@@ -369,6 +415,7 @@ def build_stake_call(
     to_netuid: Optional[int],
     to_alpha_price: float,
     resolve_hotkey: Callable[[int], str],
+    sale: Optional[tuple[str, int]] = None,
 ) -> tuple[str, dict[str, Any]]:
     """
     Build the price-limited call for one slice. allow_partial is off, so the chain either
@@ -380,8 +427,17 @@ def build_stake_call(
     # Unstaking and moving are sized in Alpha, staking in TAO.
     alpha_rao = int(amount_tao / alpha_price * RAO)
 
+    def seller(from_subnet: int) -> tuple[str, int]:
+        if sale is None:  # Jobs saved before sales were planned per validator
+            return pick_unstake_position(positions, from_subnet, alpha_rao)
+        hotkey, planned = sale
+        held = sum(p.alpha_rao for p in positions if p.netuid == from_subnet and p.hotkey == hotkey)
+        if held < planned * 0.98:
+            raise LexemeError(f"Your stake on SN{from_subnet} has changed since this order was placed.")
+        return hotkey, min(held, planned)
+
     if from_netuid is not None and to_netuid is not None:
-        origin, amount = pick_unstake_position(positions, from_netuid, alpha_rao)
+        origin, amount = seller(from_netuid)
         return "move_stake_limit", {
             "origin_hotkey": origin,
             "destination_hotkey": resolve_hotkey(to_netuid),
@@ -392,7 +448,7 @@ def build_stake_call(
             "allow_partial": False,
         }
     if direction == "unstake":
-        hotkey, amount = pick_unstake_position(positions, netuid, alpha_rao)
+        hotkey, amount = seller(netuid)
         return "remove_stake_limit", {
             "hotkey": hotkey,
             "netuid": netuid,
@@ -425,6 +481,7 @@ class SubtensorClient:
         self._unlocked: dict[str, str] = {}  # Mnemonics by wallet name. Memory only, never saved.
         self._cache_stakes: dict[tuple[NetworkId, str], tuple[float, list[StakePosition]]] = {}
         self._cache_stats: dict[NetworkId, tuple[float, dict[int, dict[str, float]]]] = {}
+        self._stats_parts: dict[tuple[NetworkId, str], tuple[float, dict[int, dict[str, float]]]] = {}
         self._stats_tasks: dict[NetworkId, asyncio.Task[None]] = {}
         self._storage = storage
         self._cache_pools: dict[NetworkId, tuple[float, list[SubnetPool]]] = {}
@@ -443,7 +500,8 @@ class SubtensorClient:
         self._load_active_wallet()
 
     def _load_active_wallet(self) -> None:
-        if not self._storage:
+        # The demo is always the sandbox, even on a database where a local wallet was once selected.
+        if not self._storage or public_demo():
             return
         active = self._storage.get_state("active_wallet")
         if active:
@@ -690,14 +748,23 @@ class SubtensorClient:
         yields, prices = await asyncio.gather(
             self._fetch_yields(network), self._fetch_prices_24h_ago(network), return_exceptions=True
         )
-        stats: dict[int, dict[str, float]] = {}
-        for part in (yields, prices):
+        now = time.time()
+        failed = False
+        for name, part in (("yields", yields), ("prices", prices)):
             if isinstance(part, BaseException):
                 log.warning("Market stats unavailable on %s: %s", network, part)
-                continue
+                failed = True
+            else:
+                self._stats_parts[(network, name)] = (now, part)
+        stats: dict[int, dict[str, float]] = {}
+        for name in ("yields", "prices"):
+            fetched_at, part = self._stats_parts.get((network, name), (0.0, {}))
+            if now - fetched_at > MARKET_STATS_MAX_AGE:
+                continue  # Too old to stand in for a failed refresh.
             for netuid, values in part.items():
                 stats.setdefault(netuid, {}).update(values)
-        self._cache_stats[network] = (time.time(), stats)
+        # After a failure, count this result as nearly expired so the next try comes soon.
+        self._cache_stats[network] = (now - MARKET_STATS_TTL + MARKET_STATS_RETRY if failed else now, stats)
 
     async def _fetch_yields(self, network: NetworkId) -> dict[int, dict[str, float]]:
         """
@@ -740,10 +807,9 @@ class SubtensorClient:
             if not tempo or stake <= 0 or net <= 0:
                 continue
             epochs = BLOCKS_PER_DAY * 365 / (tempo + 1)
-            yields[netuid] = {
-                "netApy": round(((1.0 + net / stake) ** epochs - 1.0) * 100.0, 1),
-                "rawApy": round(((1.0 + gross / stake) ** epochs - 1.0) * 100.0, 1),
-            }
+            net_apy, raw_apy = compound_pct(net / stake, epochs), compound_pct(gross / stake, epochs)
+            if net_apy is not None and raw_apy is not None:
+                yields[netuid] = {"netApy": net_apy, "rawApy": raw_apy}
         return yields
 
     async def _fetch_prices_24h_ago(self, network: NetworkId) -> dict[int, dict[str, float]]:
@@ -906,6 +972,13 @@ class SubtensorClient:
         except Exception:
             return cached[1] if cached else None
 
+    @staticmethod
+    def address_of(name: str) -> str:
+        address = next((w.fullAddress for w in discover_local_wallets() if w.name == name), None)
+        if not address:
+            raise WalletError(f"No local wallet named '{name}'.")
+        return address
+
     async def get_stake_positions(
         self, network: NetworkId, ss58_address: str, max_age: float = 10.0
     ) -> list[StakePosition]:
@@ -1031,6 +1104,7 @@ class SubtensorClient:
         from_netuid: Optional[int],
         to_netuid: Optional[int],
         to_alpha_price: float,
+        sale: Optional[tuple[str, int]],
     ) -> tuple[str, int]:
         """Blocking SubstrateInterface sign + submit, run via asyncio.to_thread."""
         from substrateinterface import Keypair, SubstrateInterface  # type: ignore
@@ -1061,6 +1135,7 @@ class SubtensorClient:
                 to_netuid=to_netuid,
                 to_alpha_price=to_alpha_price,
                 resolve_hotkey=resolve_hotkey,
+                sale=sale,
             )
             call = substrate.compose_call(call_module="SubtensorModule", call_function=name, call_params=params)
             extrinsic = substrate.create_signed_extrinsic(call=call, keypair=keypair)
@@ -1090,6 +1165,8 @@ class SubtensorClient:
         from_netuid: Optional[int] = None,
         to_netuid: Optional[int] = None,
         to_alpha_price: float = 0.0,
+        sale: Optional[tuple[str, int]] = None,
+        wallet_key: Optional[str] = None,
     ) -> tuple[Optional[str], int]:
         """
         Execute one slice on-chain (when dry_run=False and local coldkey is selected)
@@ -1100,14 +1177,15 @@ class SubtensorClient:
             return None, await self.get_current_block(network)
 
         # Real on-chain signed extrinsic when in local coldkey mode
+        if wallet_key is not None and wallet_key != self.wallet_key:
+            raise WalletSwitched("The selected wallet changed, so this slice was not sent.")
         if self._wallet_mode == "local":
+            # Everything below uses this name, even if the selection changes while we wait on the chain.
             name = self._selected_wallet_name
             mnemonic = self._signing_mnemonic(network, name)
             if not self._sdk_available:
                 raise LexemeError("substrate-interface is not installed: pip install substrate-interface")
-            address = next((w.fullAddress for w in discover_local_wallets() if w.name == name), None)
-            if not address:
-                raise WalletError(f"No local wallet named '{name}'.")
+            address = self.address_of(name)
             selling = direction == "unstake" or from_netuid is not None
             positions = await self.get_stake_positions(network, address, max_age=0.0) if selling else []
             try:
@@ -1124,6 +1202,7 @@ class SubtensorClient:
                     from_netuid,
                     to_netuid,
                     to_alpha_price,
+                    sale,
                 )
             finally:
                 # Whatever happened, re-read balances from the chain next time.
@@ -1134,6 +1213,15 @@ class SubtensorClient:
         # Sandbox mode: update local sandbox ledger and return deterministic receipt hash.
         # No awaits between load and save, so two slices can never overwrite each other.
         free, staked = self._load_sandbox()
+        source = netuid if from_netuid is None else from_netuid
+        selling = direction == "unstake" or from_netuid is not None
+        available = staked.get(source, 0.0) if selling else free
+        # Amounts are kept to 4 decimals, so the last slice may be a hair over what is left.
+        if amount_tao > available + max(0.001, amount_tao * 0.02):
+            raise LexemeError(
+                f"Not enough stake on SN{source} for this slice." if selling else "Not enough free TAO for this slice."
+            )
+        amount_tao = min(amount_tao, available)
         if from_netuid is not None and to_netuid is not None:
             staked[from_netuid] = max(0.0, staked.get(from_netuid, 0.0) - amount_tao)
             staked[to_netuid] = staked.get(to_netuid, 0.0) + amount_tao

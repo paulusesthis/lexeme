@@ -16,7 +16,7 @@ export function PoolsPreview({ onNavigate }: { onNavigate?: Navigate }) {
         .sort(bestSavingFirst)
         .slice(0, 5)}
       amountTao={amountTao}
-      onTrade={(netuid) => onNavigate?.('/app/twap', { netuid, amountTao })}
+      onTrade={(netuid) => onNavigate?.('/app/twap', { netuid })}
     />
   )
 }

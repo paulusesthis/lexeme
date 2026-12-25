@@ -11,7 +11,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from .config import NetworkId, allowed_hosts, allowed_origins, api_token, public_demo
+from .config import TAO_SUPPLY, NetworkId, allowed_hosts, allowed_origins, api_token, public_demo
 from .engine import ExecutionEngine
 from .errors import LexemeError
 from .models import (
@@ -166,7 +166,7 @@ async def topup_sandbox(
 @app.get("/api/quote", response_model=TradeQuote)
 async def quote(
     netuid: int = Query(..., ge=0),
-    amountTao: float = Query(..., gt=0),
+    amountTao: float = Query(..., gt=0, le=TAO_SUPPLY),
     maxSlippagePct: float = Query(0.5, gt=0, le=20),
     slices: Optional[int] = Query(None, ge=1, le=200),
     network: NetworkId = Query("finney"),

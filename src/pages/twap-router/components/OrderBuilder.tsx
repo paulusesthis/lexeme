@@ -7,7 +7,7 @@ import { Field, Input, Select } from '../../../components/ui/Field'
 import { Segmented } from '../../../components/ui/Segmented'
 import { useTaoRoute } from '../../../context/TaoRouteContext'
 import { Range } from '../../../components/ui/Range'
-import { balanceError, formatBalance, roundDown } from '../../../lib/balance'
+import { balanceError, formatBalance, roundDown, sliceError } from '../../../lib/balance'
 import { blocksToMinutes, formatMinutes } from '../../../lib/format'
 import { twapIntervals, type NetworkId } from '../../../data/mockData'
 import { Toggle } from './Toggle'
@@ -46,7 +46,7 @@ export function OrderBuilder({
 }: Props) {
   const { subnets } = useTaoRoute()
   const staking = order.side === 'stake'
-  const amountError = balanceError(amountTao, balanceTao, maxTao, order.side)
+  const amountError = balanceError(amountTao, balanceTao, maxTao, order.side) || sliceError(sliceCount)
   const ready = amountTao > 0 && !amountError
   const dryRunOnly = network === 'finney'
 

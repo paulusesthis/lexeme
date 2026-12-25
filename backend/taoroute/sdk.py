@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import weakref
 from typing import Optional
 
 from .config import NetworkId
@@ -51,10 +52,12 @@ class Router:
             else:
                 self.client.select_wallet("local", wallet)
         self.engine = ExecutionEngine(self.client, self.storage)
+        # One loop for the Router's lifetime: the client's sockets and locks belong to the loop that made them.
+        self._loop = asyncio.new_event_loop()
+        weakref.finalize(self, self._loop.close)
 
-    @staticmethod
-    def _run(coro):
-        return asyncio.run(coro)
+    def _run(self, coro):
+        return self._loop.run_until_complete(coro)
 
     def pools(self) -> list[SubnetPool]:
         async def load() -> list[SubnetPool]:

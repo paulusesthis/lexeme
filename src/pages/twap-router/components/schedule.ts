@@ -1,4 +1,4 @@
-import type { TradeQuote } from '../../../lib/trade'
+import { MAX_SLICES, type TradeQuote } from '../../../lib/trade'
 import { currentBlock as fallbackBlock } from '../../../data/mockData'
 import type { Order, OrderState, Slice } from './types'
 
@@ -9,7 +9,7 @@ export function buildSchedule(
   state: OrderState,
   headBlock: number = fallbackBlock
 ): Slice[] {
-  if (quote.sliceTao <= 0) return []
+  if (quote.sliceTao <= 0 || quote.slices > MAX_SLICES) return []
   const baseBlock = headBlock > 0 ? headBlock : fallbackBlock
   // The first slice meets an untouched pool; the rest carry a little of the one before.
   const first = quote.twapPct * 0.985

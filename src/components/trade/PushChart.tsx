@@ -2,7 +2,7 @@ import React from 'react'
 
 import { cn } from '../../lib/cn'
 import { blocksToMinutes, formatMinutes } from '../../lib/format'
-import { CARRY, priceMovePct } from '../../lib/trade'
+import { CARRY, MAX_SLICES, priceMovePct } from '../../lib/trade'
 
 type Props = {
   liquidityTao: number
@@ -18,7 +18,9 @@ type Props = {
 }
 
 /** How an order pushes the pool price: one tall spike sent at once (red), or many small ones in slices (green). */
-export function PushChart({ liquidityTao, amountTao, sliceTao, slices, intervalBlocks, side = 'stake', ...props }: Props) {
+export function PushChart({ liquidityTao, amountTao, sliceTao, intervalBlocks, side = 'stake', ...props }: Props) {
+  // Never draw more than an order can have, whatever is typed.
+  const slices = Math.min(props.slices, MAX_SLICES)
   const peak = priceMovePct(liquidityTao, amountTao, side)
   const slicePeak = priceMovePct(liquidityTao, sliceTao, side)
   const sliced = slices > 1

@@ -6,7 +6,7 @@ import { Field, Input, Select } from '../../../components/ui/Field'
 import { Segmented } from '../../../components/ui/Segmented'
 import { useTaoRoute } from '../../../context/TaoRouteContext'
 import { cn } from '../../../lib/cn'
-import { balanceError, formatBalance, roundDown, stakeable, stakeableInSlices } from '../../../lib/balance'
+import { balanceError, formatBalance, roundDown, sliceError, stakeable, stakeableInSlices } from '../../../lib/balance'
 import { changeTone, formatChange, formatPrice, formatSigned, formatTao } from '../../../lib/format'
 import { quoteTrade } from '../../../lib/trade'
 import { exampleTrade, startingAmount, type NetworkId, type Watcher, type WatcherExecutionMode, type WatcherKind } from '../../../data/mockData'
@@ -33,12 +33,12 @@ function readLastNetuid(fallback: number): number {
   }
 }
 
-export function CreateWatcher({ initialKind, trade = exampleTrade, network, onCreate }: Props) {
+export function CreateWatcher({ initialKind, trade, network, onCreate }: Props) {
   const { loading, subnets, getSubnet, wallet } = useTaoRoute()
   const [kind, setKind] = useState(initialKind)
-  const [netuid, setNetuid] = useState(() => readLastNetuid(trade.netuid))
+  const [netuid, setNetuid] = useState(() => readLastNetuid(trade?.netuid ?? exampleTrade.netuid))
   const [target, setTarget] = useState(() =>
-    priceAt(getSubnet(readLastNetuid(trade.netuid)).alphaPrice, watcherKinds[initialKind].defaultPct)
+    priceAt(getSubnet(readLastNetuid(trade?.netuid ?? exampleTrade.netuid)).alphaPrice, watcherKinds[initialKind].defaultPct)
   )
   const userEditedAmount = useRef(false)
   const userEditedTarget = useRef(false)
@@ -46,8 +46,8 @@ export function CreateWatcher({ initialKind, trade = exampleTrade, network, onCr
     stakeableInSlices(wallet.freeTao, getSubnet(subnetId).liquidityTao, exampleTrade.maxSlippagePct, wallet)
   // Staking starts at the size carried from the last page, never the whole balance. Unstaking starts at the full position.
   const suggested = (orderSide: 'stake' | 'unstake', subnetId: number) =>
-    orderSide === 'stake' ? Math.min(startingAmount(network, trade.amountTao), mostStakeable(subnetId)) : roundDown(wallet.stakedByNetuid[subnetId] ?? 0)
-  const [amount, setAmount] = useState(() => String(suggested(watcherKinds[initialKind].side, readLastNetuid(trade.netuid))))
+    orderSide === 'stake' ? Math.min(startingAmount(network, trade?.amountTao), mostStakeable(subnetId)) : roundDown(wallet.stakedByNetuid[subnetId] ?? 0)
+  const [amount, setAmount] = useState(() => String(suggested(watcherKinds[initialKind].side, readLastNetuid(trade?.netuid ?? exampleTrade.netuid))))
   const [slippage, setSlippage] = useState(String(exampleTrade.maxSlippagePct))
   const [executionMode, setExecutionMode] = useState<WatcherExecutionMode>('twap')
   const [confirmation, setConfirmation] = useState('')
@@ -68,6 +68,11 @@ export function CreateWatcher({ initialKind, trade = exampleTrade, network, onCr
     if (loading || userEditedAmount.current) return
     setAmount(String(suggested(side, netuid)))
   }, [loading, network, side, netuid, wallet.freeTao, wallet.stakedByNetuid])
+
+  // The remembered subnet may have no pool on this network.
+  useEffect(() => {
+    if (!loading && subnets.length > 0 && !subnets.some((s) => s.netuid === netuid)) setNetuid(subnets[0].netuid)
+  }, [loading, subnets, netuid])
 
   // Until the user picks a target, keep it a set distance from the live price, which loads after this form.
   useEffect(() => {
@@ -97,7 +102,10 @@ export function CreateWatcher({ initialKind, trade = exampleTrade, network, onCr
     ? 'Enter an amount.'
     : amountTao < 0.01
       ? 'The smallest amount is 0.01 TAO.'
-      : balanceError(amountTao, balanceTao, maxTao, side)
+      : balanceError(amountTao, balanceTao, maxTao, side) ||
+        (executionMode === 'twap'
+          ? sliceError(quoteTrade(subnet.liquidityTao, amountTao, { maxSlippagePct: maxSlippagePct || 0.5 }).slices)
+          : '')
   const slippageError = isInstant || (maxSlippagePct >= 0.1 && maxSlippagePct <= 20) ? '' : 'Use 0.1% to 20%.'
   const invalid = Boolean(targetError || amountError || slippageError)
   const quote = invalid ? null : quoteTrade(subnet.liquidityTao, amountTao, { maxSlippagePct: isInstant ? 20 : maxSlippagePct })

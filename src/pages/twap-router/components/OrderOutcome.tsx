@@ -6,7 +6,7 @@ import { Button } from '../../../components/ui/Button'
 import { Table, Td, Th, Tr } from '../../../components/ui/Table'
 import { cn } from '../../../lib/cn'
 import { blocksToMinutes, formatBlock, formatMinutes, formatTao } from '../../../lib/format'
-import type { TradeQuote } from '../../../lib/trade'
+import { MAX_SLICES, type TradeQuote } from '../../../lib/trade'
 import { formatImpact } from './schedule'
 import type { Order, Slice } from './types'
 
@@ -23,7 +23,9 @@ export function OrderOutcome({ quote, amountTao, liquidityTao, order, slices }: 
   if (slices.length === 0) {
     return (
       <p className="max-w-[40ch] text-pretty text-[19px] leading-[1.4] tracking-[-0.015em] text-muted sm:text-[22px]">
-        Enter an amount to see what it costs to send at once, and what slicing saves.
+        {quote.slices > MAX_SLICES
+          ? 'This order is too large for this pool, even in slices. Lower the amount or raise the slippage cap.'
+          : 'Enter an amount to see what it costs to send at once, and what slicing saves.'}
       </p>
     )
   }

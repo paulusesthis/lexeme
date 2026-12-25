@@ -100,10 +100,9 @@ export const exampleTrade = {
 /** The order size each network opens with. Finney's pools are far deeper, so a small order shows nothing there. */
 export const exampleAmounts: Record<NetworkId, number> = { testnet: exampleTrade.amountTao, finney: 500 }
 
-/** The size carried from another page, or the network's example if the user has not chosen one. */
-export function startingAmount(network: NetworkId, carriedTao?: number) {
-  const chosen = carriedTao !== undefined && !Object.values(exampleAmounts).includes(carriedTao)
-  return chosen ? carriedTao : exampleAmounts[network]
+/** The size the user chose on another page, or the network's example if they have not chosen one. */
+export function startingAmount(network: NetworkId, chosenTao?: number) {
+  return chosenTao ?? exampleAmounts[network]
 }
 
 // ---------------------------------------------------------------- Landing

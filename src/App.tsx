@@ -70,7 +70,6 @@ export default function App() {
   const [network, setNetwork] = useState<NetworkId>('testnet')
   const [trade, setTrade] = useState<TradeDraft>(() => ({
     netuid: readLastNetuid(),
-    amountTao: exampleTrade.amountTao,
   }))
   const isApp = location.pathname.startsWith('/app')
 

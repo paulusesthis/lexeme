@@ -22,7 +22,8 @@ export const appPages: { route: AppRoute; label: string }[] = [
 /** The subnet and size being worked on; it follows the user between pages. */
 export type TradeDraft = {
   netuid: number
-  amountTao: number
+  /** Only set once the user has chosen a size. */
+  amountTao?: number
   side?: 'stake' | 'unstake'
   watcherKind?: WatcherKind
 }

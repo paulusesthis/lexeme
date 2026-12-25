@@ -2,11 +2,19 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 from typing import Optional
 
 from .amm import plan_rebalance, price_impact_pct, quote_trade
-from .config import NetworkId, mainnet_enabled, public_demo
-from .errors import ChainUnavailable, InvalidOrder, LexemeError, MainnetLocked, SlippageExceeded
+from .config import DEMO_KEPT_JOBS, DEMO_MAX_ACTIVE, MAX_SLICES, NetworkId, mainnet_enabled, public_demo
+from .errors import (
+    ChainUnavailable,
+    InvalidOrder,
+    LexemeError,
+    MainnetLocked,
+    SlippageExceeded,
+    WalletSwitched,
+)
 from .models import (
     Job,
     JobSlice,
@@ -21,18 +29,39 @@ from .models import (
     WatcherCreate,
 )
 from .storage import Storage, utc_now
-from .subtensor_client import MAINNET_LOCKED_MESSAGE, SubtensorClient
+from .subtensor_client import (
+    MAINNET_LOCKED_MESSAGE,
+    RAO,
+    StakePosition,
+    SubtensorClient,
+    sale_size,
+    split_sale,
+)
 
 log = logging.getLogger("lexeme")
 
 SLICE_QUOTE_MAX_AGE = 3.0
 MAX_SLIPPAGE_ATTEMPTS = 3
 SLIPPAGE_RETRY_BLOCKS = 5
+STOP_TIMEOUT = 60.0
+# Stake worth less than this is too small for the chain to accept on its own.
+DUST_TAO = 0.002
 
 
 def require_live_allowed(network: NetworkId) -> None:
     if network == "finney" and not mainnet_enabled():
         raise MainnetLocked(MAINNET_LOCKED_MESSAGE)
+
+
+def require_slices(count: int) -> None:
+    if count > MAX_SLICES:
+        raise InvalidOrder(
+            f"This order needs {count:,} slices, and the limit is {MAX_SLICES:,}. Lower the amount or raise the slippage cap."
+        )
+
+
+def is_local(wallet_key: str) -> bool:
+    return wallet_key.startswith("local:")
 
 
 def require_pool(pools: dict[int, SubnetPool], netuid: int) -> SubnetPool:
@@ -54,26 +83,37 @@ class ExecutionEngine:
         self.storage = storage
         self._task: Optional[asyncio.Task[None]] = None
         self._running = False
+        self._stopping = False
+        self._wake: Optional[asyncio.Event] = None
         self._retries: dict[str, tuple[int, int]] = {}  # job id -> (attempts, retry at block)
 
     def start(self) -> None:
         if self._task is None or self._task.done():
             self._running = True
+            self._stopping = False
+            self._wake = asyncio.Event()
             self._task = asyncio.create_task(self._loop())
 
     async def stop(self) -> None:
+        """Let a slice that is already being sent finish, so its result is recorded, then stop."""
         self._running = False
+        self._stopping = True
+        if self._wake:
+            self._wake.set()
         if self._task:
-            self._task.cancel()
             try:
-                await self._task
-            except asyncio.CancelledError:
+                await asyncio.wait_for(self._task, STOP_TIMEOUT)
+            except (asyncio.CancelledError, asyncio.TimeoutError):
                 pass
 
     async def _loop(self) -> None:
         while self._running:
             await self._tick_all()
-            await asyncio.sleep(3.0)
+            if self._wake:
+                try:
+                    await asyncio.wait_for(self._wake.wait(), 3.0)
+                except asyncio.TimeoutError:
+                    pass
 
     async def _tick_all(self) -> None:
         # The hosted demo runs every visitor's sandbox; locally only the selected wallet trades.
@@ -91,13 +131,15 @@ class ExecutionEngine:
     async def _tick_jobs(self) -> None:
         wallet_key = self.client.wallet_key
         for job in self.storage.list_jobs(status="running", wallet_key=wallet_key):
-            if self.client.wallet_key != wallet_key:
-                return  # The wallet was switched mid-loop; these jobs are not the new wallet's.
+            if self._stopping or self.client.wallet_key != wallet_key:
+                return  # If the wallet was switched, these jobs are not the new wallet's.
             if len(job.log) >= job.totalSlices:
                 self.storage.update_job_status(job.id, "completed")
                 continue
             try:
-                await self._run_next_slice(job)
+                await self._run_next_slice(job, wallet_key)
+            except WalletSwitched:
+                return
             except ChainUnavailable as exc:
                 # Not the job's fault: leave it running and try again next tick.
                 log.warning("Holding %s: %s", job.id, exc)
@@ -112,7 +154,15 @@ class ExecutionEngine:
         if current and current.status == "running":
             self.storage.update_job_status(job.id, "paused", pause_reason=reason)
 
-    async def _run_next_slice(self, job: Job) -> None:
+    async def _run_next_slice(self, job: Job, wallet_key: str) -> None:
+        if job.inFlight:
+            self._pause(
+                job,
+                f"Lexeme stopped while slice {job.inFlight} was being sent, so it may have gone through. "
+                "Check your stake before resuming, or it could be traded twice.",
+            )
+            self.storage.set_in_flight(job.id, 0)  # Only once the job is safely paused
+            return
         if not job.dryRun:
             require_live_allowed(job.network)
         block = await self.client.get_live_block(job.network)
@@ -130,15 +180,20 @@ class ExecutionEngine:
             from_nid, to_nid = spec.get("fromNetuid"), spec.get("toNetuid")
             amount = float(spec["amountTao"])
             direction = str(spec.get("direction", "stake"))
+            sale = (str(spec["hotkey"]), int(spec["alphaRao"])) if spec.get("hotkey") else None
         else:
             netuid = job.netuids[0]
             from_nid = to_nid = None
             amount = round(job.amountTao / max(1, job.totalSlices), 4)
             direction = "unstake" if "unstake" in job.action.lower() else "stake"
+            sale = None
 
         pools = await self.client.get_live_pools(job.network, max_age=SLICE_QUOTE_MAX_AGE)
         pool = require_pool(pools, netuid)
         source = require_pool(pools, int(from_nid)) if from_nid is not None else pool
+
+        if sale:
+            amount = sale[1] / RAO * source.alphaPrice  # What this much Alpha is worth now
 
         # A move trades against both pools, so the shallower one decides.
         est_slippage = round(price_impact_pct(min(pool.liquidityTao, source.liquidityTao), amount), 3)
@@ -153,6 +208,9 @@ class ExecutionEngine:
         # With auto-pause off the user accepted the quoted impact, so the on-chain limit
         # only guards against the price moving further than that.
         limit_pct = job.maxSlippagePct if job.autoPause else min(95.0, est_slippage + job.maxSlippagePct)
+        # The sandbox settles instantly, so only a real transaction can be left half-sent.
+        if is_local(wallet_key) and not job.dryRun:
+            self.storage.set_in_flight(job.id, number)
         try:
             tx_hash, filled_block = await self.client.execute_stake_slice(
                 network=job.network,
@@ -165,8 +223,14 @@ class ExecutionEngine:
                 from_netuid=from_nid,
                 to_netuid=to_nid,
                 to_alpha_price=pool.alphaPrice,
+                sale=sale,
+                wallet_key=wallet_key,
             )
-        except SlippageExceeded:
+        except Exception as exc:
+            # We know how this ended, unlike a crash, so the slice is no longer in flight.
+            self.storage.set_in_flight(job.id, 0)
+            if not isinstance(exc, SlippageExceeded):
+                raise
             if attempts + 1 >= MAX_SLIPPAGE_ATTEMPTS:
                 raise
             # Rejected on-chain, so nothing was traded. Give the pool time to settle.
@@ -193,14 +257,15 @@ class ExecutionEngine:
             self.storage.update_job_status(job.id, "dry-run" if job.dryRun else "completed")
 
     async def _tick_watchers(self) -> None:
-        watchers = [
-            w for w in self.storage.list_watchers(wallet_key=self.client.wallet_key) if w.status == "watching"
-        ]
+        wallet_key = self.client.wallet_key
+        watchers = [w for w in self.storage.list_watchers(wallet_key=wallet_key) if w.status == "watching"]
         if not watchers:
             return
         pools_cache: dict[NetworkId, dict[int, SubnetPool]] = {}
         unavailable: set[NetworkId] = set()
         for w in watchers:
+            if self._stopping or self.client.wallet_key != wallet_key:
+                return
             if w.network in unavailable:
                 continue
             if w.network not in pools_cache:
@@ -220,7 +285,7 @@ class ExecutionEngine:
             elif w.kind == "take-profit" and pool.alphaPrice >= w.targetPrice:
                 triggered = True
 
-            if triggered:
+            if triggered and self.client.wallet_key == wallet_key:
                 self.storage.update_watcher_status(w.id, "triggered")
                 direction = "stake" if w.kind == "limit-stake" else "unstake"
                 is_instant = w.executionMode == "instant"
@@ -240,7 +305,7 @@ class ExecutionEngine:
                         job_type="Limit",
                         action_label=f"{w.kind.replace('-', ' ').capitalize()} ({'Instant' if is_instant else 'TWAP'})",
                     )
-                except ChainUnavailable:
+                except (ChainUnavailable, WalletSwitched):
                     self.storage.update_watcher_status(w.id, "watching")  # Try again next tick.
                 except Exception:
                     log.exception("Watcher %s triggered but its order was refused", w.id)
@@ -265,8 +330,11 @@ class ExecutionEngine:
         job_type: str = "TWAP",
         action_label: Optional[str] = None,
     ) -> Job:
+        # Taken before any waiting, so the job belongs to the wallet that placed it.
+        wallet_key = self.client.wallet_key
         if not req.dryRun:
             require_live_allowed(req.network)
+        self._limit_demo(wallet_key)
         quote = await self.get_quote(
             req.network,
             req.netuid,
@@ -274,7 +342,17 @@ class ExecutionEngine:
             max_slippage_pct=req.maxSlippagePct,
             slices=req.slices,
         )
+        require_slices(quote.slices)
         block = await self.client.get_live_block(req.network)
+        slice_tao = req.amountTao / quote.slices  # The quote's own figure is rounded for display
+        specs: list[dict] = [
+            {"netuid": req.netuid, "amountTao": slice_tao, "direction": req.direction} for _ in range(quote.slices)
+        ]
+        if req.direction == "unstake" and is_local(wallet_key) and not req.dryRun:
+            held = await self._sellable(req.network, wallet_key)
+            specs = self._plan_sale(held, req.netuid, req.amountTao, quote.slices, quote.alphaPrice, {"direction": "unstake"})
+            require_slices(len(specs))
+        self._require_wallet(wallet_key)
         job_id = self.storage.next_job_id()
         action = action_label or ("Stake" if req.direction == "stake" else "Unstake")
 
@@ -304,7 +382,7 @@ class ExecutionEngine:
             network=req.network,
             status=status,  # type: ignore[arg-type]
             amountTao=round(req.amountTao, 4),
-            totalSlices=quote.slices,
+            totalSlices=len(specs),
             intervalBlocks=req.intervalBlocks,
             maxSlippagePct=req.maxSlippagePct,
             autoPause=req.autoPause,
@@ -312,13 +390,54 @@ class ExecutionEngine:
             createdAt=utc_now(),
             log=log,
         )
-        plan_meta = {
-            "slices": [
-                {"netuid": req.netuid, "amountTao": quote.sliceTao, "direction": req.direction}
-                for _ in range(quote.slices)
-            ]
-        }
-        return self.storage.create_job(job, plan_meta=plan_meta, wallet_key=self.client.wallet_key)
+        return self.storage.create_job(job, plan_meta={"slices": specs}, wallet_key=wallet_key)
+
+    def _require_wallet(self, wallet_key: str) -> None:
+        if self.client.wallet_key != wallet_key:
+            raise WalletSwitched("The selected wallet changed, so the order was not placed. Try again.")
+
+    def _limit_demo(self, wallet_key: str) -> None:
+        """The hosted demo is open to anyone, so keep each visitor's share of it bounded."""
+        if not public_demo():
+            return
+        self.storage.prune_finished_jobs(wallet_key, DEMO_KEPT_JOBS)
+        active = sum(j.status in ("running", "paused") for j in self.storage.list_jobs(wallet_key=wallet_key))
+        watching = sum(w.status != "triggered" for w in self.storage.list_watchers(wallet_key=wallet_key))
+        if max(active, watching) >= DEMO_MAX_ACTIVE:
+            raise InvalidOrder("This demo sandbox is full. Abort a job or cancel a watcher first.")
+
+    async def _sellable(self, network: NetworkId, wallet_key: str) -> dict[int, list[StakePosition]]:
+        """The wallet's stake by subnet, without crumbs too small to sell. Updated in place as sales are planned."""
+        address = self.client.address_of(wallet_key.removeprefix("local:"))
+        pools = await self.client.get_live_pools(network)
+        held: dict[int, list[StakePosition]] = {}
+        for p in await self.client.get_stake_positions(network, address, max_age=0.0):
+            if p.netuid in pools and p.alpha_rao / RAO * pools[p.netuid].alphaPrice >= DUST_TAO:
+                held.setdefault(p.netuid, []).append(p)
+        return held
+
+    @staticmethod
+    def _plan_sale(
+        held: dict[int, list[StakePosition]], netuid: int, amount_tao: float, slices: int, price: float, extra: dict
+    ) -> list[dict]:
+        """
+        Fix each slice's validator and Alpha amount now. A TAO amount would need ever more Alpha
+        as the order pushes the price down, and run out before the last slice.
+        """
+        positions = held.get(netuid, [])
+        total = sum(p.alpha_rao for p in positions)
+        if total <= 0:
+            raise InvalidOrder(f"This wallet has no stake on SN{netuid}.")
+        alpha = sale_size(total, int(amount_tao / price * RAO), netuid)
+        sales = split_sale(positions, alpha, math.ceil(alpha / max(1, slices)))
+        for hotkey, sold in sales:
+            i = next(i for i, p in enumerate(positions) if p.hotkey == hotkey)
+            positions[i] = positions[i]._replace(alpha_rao=positions[i].alpha_rao - sold)
+        held[netuid] = [p for p in positions if p.alpha_rao > 0]
+        return [
+            {"netuid": netuid, "amountTao": sold / RAO * price, "hotkey": hotkey, "alphaRao": sold, **extra}
+            for hotkey, sold in sales
+        ]
 
     async def build_rebalance_plan(self, req: RebalancePlanRequest) -> RebalancePlan:
         pool_map = await self.client.get_live_pools(req.network)
@@ -335,11 +454,17 @@ class ExecutionEngine:
         )
 
     async def submit_rebalance(self, req: RebalanceExecuteRequest) -> Job:
+        wallet_key = self.client.wallet_key
         if not req.dryRun:
             require_live_allowed(req.network)
+        self._limit_demo(wallet_key)
         plan = await self.build_rebalance_plan(req)
+        require_slices(plan.totalSlices)
         pool_map = await self.client.get_live_pools(req.network)
         block = await self.client.get_live_block(req.network)
+
+        held = await self._sellable(req.network, wallet_key) if is_local(wallet_key) and not req.dryRun else None
+        self._require_wallet(wallet_key)
 
         slice_specs: list[dict] = []
         netuids: list[int] = []
@@ -347,18 +472,16 @@ class ExecutionEngine:
             for n in (leg.fromNetuid, leg.toNetuid):
                 if n not in netuids:
                     netuids.append(n)
+            route = {"netuid": leg.toNetuid, "fromNetuid": leg.fromNetuid, "toNetuid": leg.toNetuid, "direction": "move"}
+            if held is not None:
+                price = pool_map[leg.fromNetuid].alphaPrice
+                slice_specs += self._plan_sale(held, leg.fromNetuid, leg.amountTao, leg.slices, price, route)
+                continue
             per_slice = leg.amountTao / max(1, leg.slices)
             for _ in range(leg.slices):
-                slice_specs.append(
-                    {
-                        "netuid": leg.toNetuid,
-                        "fromNetuid": leg.fromNetuid,
-                        "toNetuid": leg.toNetuid,
-                        "amountTao": round(per_slice, 4),
-                        "direction": "move",
-                    }
-                )
+                slice_specs.append({**route, "amountTao": per_slice})
 
+        require_slices(len(slice_specs))
         if not slice_specs:
             netuids = [t.netuid for t in req.targets] or [1]
 
@@ -373,7 +496,7 @@ class ExecutionEngine:
                     JobSlice(
                         slice=idx,
                         block=block + (idx - 1) * req.intervalBlocks,
-                        amountTao=spec["amountTao"],
+                        amountTao=round(spec["amountTao"], 4),
                         fillPrice=round(price * (1.0 + slip / 100.0), 6),
                         slippagePct=slip,
                         hash=None,
@@ -398,11 +521,17 @@ class ExecutionEngine:
             createdAt=utc_now(),
             log=log,
         )
-        return self.storage.create_job(job, plan_meta={"slices": slice_specs}, wallet_key=self.client.wallet_key)
+        return self.storage.create_job(job, plan_meta={"slices": slice_specs}, wallet_key=wallet_key)
 
     async def create_watcher(self, req: WatcherCreate) -> Watcher:
+        wallet_key = self.client.wallet_key
         if not req.dryRun:
             require_live_allowed(req.network)
+        self._limit_demo(wallet_key)
+        if req.executionMode == "twap":
+            # Better to refuse now than when the price finally gets there.
+            quote = await self.get_quote(req.network, req.netuid, req.amountTao, req.maxSlippagePct)
+            require_slices(quote.slices)
         watcher = Watcher(
             id=self.storage.next_watcher_id(),
             network=req.network,
@@ -416,7 +545,7 @@ class ExecutionEngine:
             dryRun=req.dryRun,
             createdAt=utc_now(),
         )
-        return self.storage.create_watcher(watcher, wallet_key=self.client.wallet_key)
+        return self.storage.create_watcher(watcher, wallet_key=wallet_key)
 
     async def get_pool_stats(self, network: NetworkId) -> PoolStats:
         wallet = await self.client.get_wallet(network)

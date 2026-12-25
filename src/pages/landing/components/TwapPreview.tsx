@@ -18,7 +18,7 @@ export function TwapPreview({ onNavigate }: { onNavigate?: Navigate }) {
     <div className="px-4 py-6 sm:px-5">
       <div className="flex flex-wrap items-start justify-between gap-x-10 gap-y-4">
         <CostSentence quote={quote} amountTao={amountTao} className="max-w-[44ch]" />
-        <Button onClick={() => onNavigate?.('/app/twap', { netuid, amountTao })}>Try this order</Button>
+        <Button onClick={() => onNavigate?.('/app/twap', { netuid })}>Try this order</Button>
       </div>
       <div className="mt-6">
         <PushChart

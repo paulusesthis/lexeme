@@ -21,7 +21,7 @@ export function LimitsPreview({ onNavigate }: { onNavigate?: Navigate }) {
     <WatcherList
       watchers={active}
       className="px-4 sm:px-5"
-      onOpen={({ netuid, amountTao }) => onNavigate?.('/app/limits', { netuid, amountTao })}
+      onOpen={({ netuid }) => onNavigate?.('/app/limits', { netuid })}
     />
   )
 }

@@ -25,6 +25,12 @@ class ChainUnavailable(LexemeError):
     status_code = 503
 
 
+class WalletSwitched(LexemeError):
+    """The selected wallet changed while a slice was being prepared. Nothing was sent."""
+
+    status_code = 409
+
+
 class SlippageExceeded(LexemeError):
     """The chain rejected a slice because the price moved past its limit. Safe to retry."""
 

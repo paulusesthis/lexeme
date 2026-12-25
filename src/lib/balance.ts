@@ -1,4 +1,4 @@
-import { quoteTrade } from './trade'
+import { MAX_SLICES, quoteTrade } from './trade'
 
 /** What the network charges to send one stake transaction, about 0.0009 TAO, with a little room. */
 const FEE_PER_SLICE_TAO = 0.001
@@ -39,4 +39,11 @@ export function balanceError(amountTao: number, balanceTao: number, maxTao: numb
   return maxTao > 0
     ? `Leave ${formatBalance(balanceTao - maxTao)} for network fees. The most you can stake is ${formatBalance(maxTao)}.`
     : 'Your free TAO is not enough to cover the network fees for this order.'
+}
+
+/** Why an order has too many slices to run, or '' if it is fine. */
+export function sliceError(slices: number) {
+  return slices > MAX_SLICES
+    ? `This order needs ${slices.toLocaleString('en-US')} slices, and the limit is ${MAX_SLICES.toLocaleString('en-US')}. Lower the amount or raise the slippage cap.`
+    : ''
 }

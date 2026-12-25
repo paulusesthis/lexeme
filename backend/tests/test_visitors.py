@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 
 from taoroute import api
 from taoroute.models import TwapRequest
+from taoroute.subtensor_client import SubtensorClient
 
 ALICE, BOB = "a" * 32, "b" * 32
 
@@ -114,3 +115,10 @@ def test_existing_jobs_are_numbered_once_in_order(storage):
         assert [(j.id, j.walletKey, j.label) for j in reversed(jobs)] == [
             ("J-2050", "sandbox", "J-001"), ("J-2051", "local:main", "J-001"), ("J-2052", "sandbox", "J-002"),
         ]
+
+
+def test_the_demo_never_opens_a_local_wallet(storage, monkeypatch):
+    storage.set_state("active_wallet", {"mode": "local", "walletName": "main"})
+    assert SubtensorClient(storage=storage).wallet_key == "local:main"
+    monkeypatch.setenv("LEXEME_PUBLIC_DEMO", "1")
+    assert SubtensorClient(storage=storage).wallet_key == "sandbox"

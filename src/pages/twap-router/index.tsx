@@ -75,6 +75,13 @@ export default function TwapRouter(props: Props) {
     setOrder((current) => ({ ...current, amount: String(suggested(current.side, current.netuid)) }))
   }, [loading, network, wallet.freeTao, wallet.stakedByNetuid, order.side, order.netuid, subnets.length > 0])
 
+  // The remembered subnet may have no pool on this network. Move to one that does, rather than quote the wrong pool.
+  useEffect(() => {
+    if (!loading && subnets.length > 0 && !subnets.some((s) => s.netuid === order.netuid)) {
+      setOrder((current) => ({ ...current, netuid: subnets[0].netuid }))
+    }
+  }, [loading, subnets, order.netuid])
+
   // A dry-run on one network says nothing about the other.
   useEffect(() => {
     if (network === 'finney') setStatus((current) => (current === 'started' ? 'draft' : current))

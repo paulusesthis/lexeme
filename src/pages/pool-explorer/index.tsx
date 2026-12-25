@@ -31,7 +31,7 @@ export default function PoolExplorer(props: Props) {
     .map((subnet) => ({ subnet, quote: quoteTrade(subnet.liquidityTao, amountTao) }))
 
   const routeTwap = (netuid: number) =>
-    onNavigate?.('/app/twap', amountTao > 0 ? { netuid, amountTao } : { netuid })
+    onNavigate?.('/app/twap', typedSize !== null && amountTao > 0 ? { netuid, amountTao } : { netuid })
 
   return (
     <AppShell

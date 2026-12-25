@@ -180,7 +180,7 @@ export default function Portfolio({ network = 'testnet', onNetworkChange, onNavi
                               className="max-md:hidden"
                               aria-label={`Set a take-profit on ${subnet.name}`}
                               onClick={() =>
-                                onNavigate?.('/app/limits', { netuid, amountTao, watcherKind: 'take-profit' })
+                                onNavigate?.('/app/limits', { netuid, watcherKind: 'take-profit' })
                               }
                             >
                               Take profit
@@ -188,7 +188,7 @@ export default function Portfolio({ network = 'testnet', onNetworkChange, onNavi
                             <Button
                               size="sm"
                               aria-label={`Unstake from ${subnet.name}`}
-                              onClick={() => onNavigate?.('/app/twap', { netuid, amountTao, side: 'unstake' })}
+                              onClick={() => onNavigate?.('/app/twap', { netuid, side: 'unstake' })}
                             >
                               Unstake
                             </Button>
