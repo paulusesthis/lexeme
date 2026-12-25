@@ -8,9 +8,9 @@ import type { Job, JobStatus } from '../../../data/mockData'
 export const statuses: Record<JobStatus, { label: string; text: string; fill: string }> = {
   running: { label: 'Running', text: 'text-accent-soft', fill: 'bg-accent' },
   paused: { label: 'Paused', text: 'text-amber-300', fill: 'bg-amber-400' },
-  completed: { label: 'Completed', text: 'text-muted', fill: 'bg-white/70' },
+  completed: { label: 'Completed', text: 'text-positive', fill: 'bg-positive' },
   'dry-run': { label: 'Dry run', text: 'text-muted', fill: 'bg-white/30' },
-  aborted: { label: 'Aborted', text: 'text-muted', fill: 'bg-white/30' },
+  aborted: { label: 'Aborted', text: 'text-negative', fill: 'bg-negative' },
 }
 
 /** "Stake 12.00 TAO into SN64 Chutes" */
@@ -38,14 +38,16 @@ export function JobTitle({ job }: { job: Job }) {
 export function SliceMarks({ job, className }: { job: Job; className?: string }) {
   const done = job.log.length
   const { fill } = statuses[job.status]
+  // Slices an aborted job never sent stay faintly red, so it stands out even if none filled.
+  const empty = job.status === 'aborted' ? 'bg-negative/25' : 'bg-white/10'
   return (
     <div className={cn('flex h-1.5 gap-0.5', className)} aria-hidden="true">
       {job.totalSlices <= 40 ? (
         Array.from({ length: job.totalSlices }, (_, i) => (
-          <span key={i} className={cn('min-w-0 flex-1', i < done ? fill : 'bg-white/10')} />
+          <span key={i} className={cn('min-w-0 flex-1', i < done ? fill : empty)} />
         ))
       ) : (
-        <span className="relative flex-1 bg-white/10">
+        <span className={cn('relative flex-1', empty)}>
           <span
             className={cn('absolute inset-y-0 left-0 transition-[width] duration-300 ease-out', fill)}
             style={{ width: `${(done / job.totalSlices) * 100}%` }}
