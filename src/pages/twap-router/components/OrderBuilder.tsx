@@ -48,10 +48,12 @@ export function OrderBuilder({
   onUseTestnet,
   onViewJobs,
 }: Props) {
-  const { wallet } = useTaoRoute()
+  const { loading, wallet } = useTaoRoute()
   const staking = order.side === 'stake'
-  const amountError = balanceError(amountTao, balanceTao, maxTao, order.side) || sliceError(sliceCount)
-  const ready = amountTao > 0 && !amountError
+  // Until the balance has been read there is nothing to compare against, and nothing to send.
+  const known = !loading && Boolean(wallet.balancesKnown)
+  const amountError = known ? balanceError(amountTao, balanceTao, maxTao, order.side) || sliceError(sliceCount) : ''
+  const ready = known && amountTao > 0 && !amountError
   const dryRunOnly = network === 'finney'
 
   return (
@@ -82,7 +84,7 @@ export function OrderBuilder({
           htmlFor="twap-amount"
           aside={
             <span className="font-mono">
-              {formatBalance(balanceTao)} {staking ? 'free' : 'staked'}
+              {known ? `${formatBalance(balanceTao)} ${staking ? 'free' : 'staked'}` : 'Reading balance'}
             </span>
           }
         >

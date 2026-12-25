@@ -45,8 +45,8 @@ export function WatcherList({ watchers, actions, onOpen, className }: Props) {
             )}
           >
             <div className="min-w-0">
-              <div className="flex flex-wrap items-baseline gap-x-3 text-[15px]">
-                <SubnetName netuid={watcher.netuid} />
+              <div className="flex flex-wrap items-center gap-x-3 text-[15px]">
+                <SubnetName logo netuid={watcher.netuid} />
                 <span className="text-[13px] text-muted">{paused ? `${label}, paused` : label}</span>
               </div>
               <p className="mt-1.5 text-pretty text-sm leading-relaxed text-muted">

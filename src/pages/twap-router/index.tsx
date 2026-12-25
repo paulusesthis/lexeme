@@ -74,9 +74,9 @@ export default function TwapRouter(props: Props) {
 
   // Sync default amount to live max balance once wallet loads (unless user manually edited it)
   useEffect(() => {
-    if (loading || userEditedAmount.current) return
+    if (loading || !wallet.balancesKnown || userEditedAmount.current) return
     setOrder((current) => ({ ...current, amount: String(suggested(current.side, current.netuid)) }))
-  }, [loading, network, wallet.freeTao, wallet.stakedByNetuid, order.side, order.netuid, subnets.length > 0])
+  }, [loading, network, wallet.balancesKnown, wallet.freeTao, wallet.stakedByNetuid, order.side, order.netuid, subnets.length > 0])
 
   // The remembered subnet may have no pool on this network. Move to one that does, rather than quote the wrong pool.
   useEffect(() => {

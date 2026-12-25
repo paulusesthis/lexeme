@@ -71,7 +71,7 @@ export default function Portfolio({ network = 'testnet', onNetworkChange, onNavi
         )
       }
     >
-      {loading ? (
+      {loading || !wallet.balancesKnown ? (
         <LoadingState>Reading your balances</LoadingState>
       ) : (
         <>
@@ -151,7 +151,7 @@ export default function Portfolio({ network = 'testnet', onNetworkChange, onNavi
                         <Td className="h-16 text-[15px]">
                           <span className="flex items-center gap-3">
                             <Swatch className={shade(i)} />
-                            <SubnetName netuid={netuid} className="max-sm:flex-col max-sm:gap-0" />
+                            <SubnetName logo netuid={netuid} />
                           </span>
                         </Td>
                         <Td numeric>

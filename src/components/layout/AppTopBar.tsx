@@ -118,7 +118,7 @@ export function AppTopBar({ route, network, onNetworkChange, onNavigate }: Props
             className="flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-line bg-card px-2 text-[11px] transition-colors hover:border-line-strong hover:bg-raised sm:gap-2 sm:px-3 sm:text-xs"
           >
             <span className="font-mono font-medium text-ink">
-              {loading ? (
+              {loading || !wallet.balancesKnown ? (
                 <span className="inline-block h-3.5 w-14 animate-pulse rounded bg-white/[0.1] align-middle sm:w-16" aria-label="Loading balance" />
               ) : (
                 formatTao(wallet.freeTao)

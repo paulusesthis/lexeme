@@ -146,10 +146,6 @@ export default function PoolExplorer(props: Props) {
               )
             )}
           </>
-        ) : subnets.length === 0 ? (
-          <EmptyState title="Pools could not be loaded" action={<Button onClick={() => void refreshAll()}>Try again</Button>}>
-            The Lexeme backend is not answering. Lexeme keeps trying in the background too.
-          </EmptyState>
         ) : (
           <EmptyState title="No matching subnets" action={<Button onClick={() => setQuery('')}>Clear search</Button>}>
             Nothing here is called “{query.trim()}”. Try part of a name, or a subnet number such as 64.

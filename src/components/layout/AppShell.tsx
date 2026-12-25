@@ -15,15 +15,15 @@ type Props = Pick<AppScreenProps, 'network' | 'onNetworkChange' | 'onNavigate'> 
 
 /** Page title and content width shared by all five app pages (top bar is mounted persistently in App.tsx). */
 export function AppShell({ title, description, actions, children }: Props) {
-  const { loading, backendOnline, pricesLive, wallet, actionError, clearActionError } = useTaoRoute()
-  const warning = loading
-    ? null
-    : !backendOnline
-      ? 'The Lexeme backend is offline. Start it with “lexeme serve” to trade.'
+  const { loading, offline, pricesLive, wallet, actionError, clearActionError } = useTaoRoute()
+  const warning = offline
+    ? 'Cannot reach the Lexeme backend. If you run it yourself, start it with “lexeme serve”. This page reconnects on its own.'
+    : loading
+      ? null
       : !pricesLive
         ? 'Live prices are unavailable, so sample prices are shown. Trading is on hold until the chain is reachable.'
         : !wallet.balancesLive
-          ? 'Your balances could not be read from the chain and may be missing or out of date.'
+          ? 'Your balances could not be read from the chain just now, so they may be out of date. Trying again.'
           : null
 
   return (

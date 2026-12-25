@@ -84,8 +84,11 @@ function writeCache(network: NetworkId, snap: CachedSnapshot) {
 type TaoRouteContextValue = {
   network: NetworkId
   setNetwork: (n: NetworkId) => void
+  /** Nothing has been read for this network yet. Empty lists and zeros mean nothing until this is false. */
   loading: boolean
   backendOnline: boolean
+  /** The last attempt to reach the backend failed. Retried every couple of seconds. */
+  offline: boolean
   chainConnected: boolean
   currentBlock: number
   subnets: Subnet[]
@@ -99,7 +102,7 @@ type TaoRouteContextValue = {
   /** The last action that failed, in words the user can act on. */
   actionError: string | null
   clearActionError: () => void
-  refreshAll: () => Promise<void>
+  refreshAll: () => Promise<boolean>
   selectWallet: (mode: 'sandbox' | 'local', walletName?: string) => Promise<void>
   /** Rejects with the reason, so the form can show it. */
   unlockWallet: (walletName: string, passphrase: string) => Promise<void>
@@ -135,9 +138,22 @@ type TaoRouteContextValue = {
 
 const TaoRouteContext = createContext<TaoRouteContextValue | null>(null)
 
+/** How often to refresh, and how soon to try again when something could not be read. */
+const REFRESH_MS = 10_000
+const RETRY_MS = 2_000
+
 /** The same wallet on another network, where its balances are not known yet. */
 function withoutBalances(wallet: WalletResponse, network: NetworkId): WalletResponse {
-  return { ...wallet, network, freeTao: 0, stakedTao: 0, otherStakedTao: 0, stakedByNetuid: {} }
+  return { ...wallet, network, freeTao: 0, stakedTao: 0, otherStakedTao: 0, stakedByNetuid: {}, balancesKnown: false }
+}
+
+/** If the chain could not be read this time, keep the last balances that were, rather than dropping to zero. */
+function keepKnownBalances(next: WalletResponse, last: WalletResponse): WalletResponse {
+  if (next.balancesLive) return { ...next, balancesKnown: true }
+  const same = next.mode === last.mode && next.walletName === last.walletName && next.network === last.network
+  if (!same || !last.balancesKnown) return { ...next, balancesKnown: false }
+  const { freeTao, stakedTao, otherStakedTao, stakedByNetuid } = last
+  return { ...next, freeTao, stakedTao, otherStakedTao, stakedByNetuid, balancesKnown: true }
 }
 
 const NO_SUBNETS: Subnet[] = []
@@ -159,7 +175,9 @@ export function TaoRouteProvider({
   const [loadingData, setLoading] = useState(!initialCache)
   // Which network the data below belongs to. It lags `network` for a moment after switching.
   const [dataNetwork, setDataNetwork] = useState(network)
+  const [hasData, setHasData] = useState(Boolean(initialCache))
   const [backendOnline, setBackendOnline] = useState(Boolean(initialCache))
+  const [offline, setOffline] = useState(false)
   const [chainConnected, setChainConnected] = useState(initialCache?.chainConnected ?? false)
   const [currentBlock, setCurrentBlock] = useState(initialCache?.currentBlock ?? 0)
   const [subnetData, setSubnets] = useState<Subnet[]>(initialCache?.subnets ?? [])
@@ -176,6 +194,7 @@ export function TaoRouteProvider({
       walletReady: false,
       keyStatus: 'none',
       balancesLive: true,
+      balancesKnown: false,
       otherStakedTao: 0,
       network,
       availableLocalWallets: [],
@@ -188,8 +207,11 @@ export function TaoRouteProvider({
   const requestIdRef = useRef(0)
   const activeNetworkRef = useRef<NetworkId>(network)
   activeNetworkRef.current = network
+  const walletRef = useRef(walletData)
+  walletRef.current = walletData
 
-  const refreshAll = useCallback(async () => {
+  /** Resolves to whether everything was read, so the caller knows how soon to try again. */
+  const refreshAll = useCallback(async (): Promise<boolean> => {
     const reqId = ++requestIdRef.current
     const targetNetwork = network
     try {
@@ -202,14 +224,17 @@ export function TaoRouteProvider({
         api.getStats(targetNetwork),
       ])
       // Discard stale responses if the user switched networks while this request was in flight
-      if (reqId !== requestIdRef.current || activeNetworkRef.current !== targetNetwork) return
+      if (reqId !== requestIdRef.current || activeNetworkRef.current !== targetNetwork) return true
+      const nextWallet = keepKnownBalances(liveWallet, walletRef.current)
 
+      setHasData(true)
+      setOffline(false)
       setDataNetwork(targetNetwork)
       setBackendOnline(true)
       setChainConnected(health.connected)
       setCurrentBlock(health.currentBlock)
       setSubnets(liveSubnets)
-      setWallet(liveWallet)
+      setWallet(nextWallet)
       writeWalletHint(liveWallet)
       setJobs(liveJobs)
       setWatchers(liveWatchers)
@@ -221,16 +246,19 @@ export function TaoRouteProvider({
         chainConnected: health.connected,
         currentBlock: health.currentBlock,
         subnets: liveSubnets,
-        wallet: liveWallet,
+        wallet: nextWallet,
         jobs: liveJobs,
         watchers: liveWatchers,
         slippageSaved30dTao: liveStats.slippageSaved30dTao,
       })
+      return liveWallet.balancesLive
     } catch {
-      if (reqId !== requestIdRef.current || activeNetworkRef.current !== targetNetwork) return
+      if (reqId !== requestIdRef.current || activeNetworkRef.current !== targetNetwork) return true
       setBackendOnline(false)
+      setOffline(true)
       setChainConnected(false)
       setLoading(false)
+      return false
     }
   }, [network])
 
@@ -239,6 +267,7 @@ export function TaoRouteProvider({
     setLoading(true)
     setDataNetwork(network)
     const cached = readCache(network)
+    setHasData(Boolean(cached))
     if (cached) {
       setChainConnected(cached.chainConnected)
       setCurrentBlock(cached.currentBlock)
@@ -259,16 +288,23 @@ export function TaoRouteProvider({
       setSlippageSaved30dTao(0)
       setWallet((prev) => withoutBalances(prev, network))
     }
-    void refreshAll()
-    const id = window.setInterval(() => {
-      void refreshAll()
-    }, 10000)
-    return () => window.clearInterval(id)
+    // Each refresh is scheduled after the last one ends. On a fixed interval, a slow one was thrown away by the next.
+    let stopped = false
+    let timer = 0
+    const loop = async () => {
+      const complete = await refreshAll()
+      if (!stopped) timer = window.setTimeout(() => void loop(), complete ? REFRESH_MS : RETRY_MS)
+    }
+    void loop()
+    return () => {
+      stopped = true
+      window.clearTimeout(timer)
+    }
   }, [network, refreshAll])
 
   // Right after switching, the last network's data is still here. Never show it under the new network's name.
   const current = dataNetwork === network
-  const loading = loadingData || !current
+  const loading = loadingData || !current || !hasData
   const subnets = current ? subnetData : NO_SUBNETS
   const jobs = current ? jobData : NO_JOBS
   const watchers = current ? watcherData : NO_WATCHERS
@@ -367,7 +403,7 @@ export function TaoRouteProvider({
   const selectWallet: TaoRouteContextValue['selectWallet'] = async (mode, walletName) => {
     try {
       const updated = await api.selectWallet({ mode, walletName }, network)
-      setWallet(updated)
+      setWallet({ ...updated, balancesKnown: updated.balancesLive })
       writeWalletHint(updated)
       // Clear stale network caches so switching networks never flashes the old wallet mode
       try {
@@ -383,13 +419,13 @@ export function TaoRouteProvider({
   }
 
   const unlockWallet: TaoRouteContextValue['unlockWallet'] = async (walletName, passphrase) => {
-    setWallet(await api.unlockWallet({ walletName, passphrase }, network))
+    setWallet(keepKnownBalances(await api.unlockWallet({ walletName, passphrase }, network), walletRef.current))
   }
 
   const resetSandbox: TaoRouteContextValue['resetSandbox'] = async (seedPortfolio = false) => {
     try {
       const updated = await api.resetSandbox(seedPortfolio, network)
-      setWallet(updated)
+      setWallet({ ...updated, balancesKnown: updated.balancesLive })
       await refreshAll()
     } catch (error) {
       reportFailure(error)
@@ -399,7 +435,7 @@ export function TaoRouteProvider({
   const topupSandbox: TaoRouteContextValue['topupSandbox'] = async (amount = 100) => {
     try {
       const updated = await api.topupSandbox(amount, network)
-      setWallet(updated)
+      setWallet({ ...updated, balancesKnown: updated.balancesLive })
       await refreshAll()
     } catch (error) {
       reportFailure(error)
@@ -415,6 +451,7 @@ export function TaoRouteProvider({
         setNetwork,
         loading,
         backendOnline,
+        offline,
         chainConnected,
         currentBlock,
         subnets,

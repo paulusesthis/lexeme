@@ -29,6 +29,8 @@ export type WalletResponse = {
   keyStatus: 'none' | 'plaintext' | 'locked' | 'unlocked'
   /** False when the chain could not be read, so balances may be missing or old. */
   balancesLive: boolean
+  /** Set here, not by the backend: whether the figures were ever really read. If not, zeros mean "unknown", not "empty". */
+  balancesKnown?: boolean
   /** Stake on root or on subnets Lexeme does not list. */
   otherStakedTao: number
   network: NetworkId
@@ -69,6 +71,8 @@ const visitorId = (() => {
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
+    // Give up on a read that hangs, so the next one can be tried. Orders are left to finish.
+    signal: init?.method ? undefined : AbortSignal.timeout(30_000),
     headers: { 'Content-Type': 'application/json', 'X-Lexeme-Visitor': visitorId, ...(init?.headers ?? {}) },
     ...init,
   })

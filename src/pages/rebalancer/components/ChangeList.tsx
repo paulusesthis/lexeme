@@ -21,11 +21,11 @@ export function ChangeList({ rows, steps, className }: Props) {
           <li
             key={row.netuid}
             className={cn(
-              'grid grid-cols-2 items-center gap-x-8 gap-y-4 py-5 md:grid-cols-[132px_minmax(0,1fr)_116px_152px]',
+              'grid grid-cols-2 items-center gap-x-8 gap-y-4 py-5 md:grid-cols-[172px_minmax(0,1fr)_116px_152px]',
               className
             )}
           >
-            <SubnetName netuid={row.netuid} className="text-[15px]" />
+            <SubnetName logo netuid={row.netuid} className="min-w-0 text-[15px]" />
             <div className="max-md:order-3 max-md:col-span-2">
               <MoveTrack
                 from={(row.currentPct / scale) * 100}

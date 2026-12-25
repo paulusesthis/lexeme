@@ -10,6 +10,7 @@ import time
 from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from typing import Any, AsyncIterator, Awaitable, Callable, Iterator, Literal, NamedTuple, Optional
+from urllib.parse import urlsplit
 
 import websockets
 
@@ -49,6 +50,7 @@ MIN_POOL_TAO = 1
 MAX_REPLY_BYTES = 16 * 1024 * 1024
 KEYS_PER_READ = 5000
 MAX_NAME_LENGTH = 32
+MAX_URL_LENGTH = 500
 SANDBOX_START_TAO = 500.0
 
 # Whose sandbox the current request or daemon tick is for. Only set on the hosted demo.
@@ -189,17 +191,58 @@ async def paged_keys(call: Callable[[str, list[Any]], Awaitable[Any]], prefix: s
             return keys
 
 
-def decode_subnet_name(hex_str: Optional[str]) -> str:
-    """
-    The first field of SubnetIdentityV3. Owners can write anything here, so drop control and
-    invisible characters, which could disguise a name, and keep it to a sensible length.
-    """
+class SubnetIdentity(NamedTuple):
+    """What a subnet's owner says about it on-chain. Either part may be empty."""
+
+    name: str = ""
+    logo_url: str = ""
+
+
+def decode_subnet_identity(hex_str: Optional[str]) -> SubnetIdentity:
+    """SubnetIdentityV3 is eight strings: name, repo, contact, url, discord, description, logo_url, additional."""
     if not hex_str:
-        return ""
+        return SubnetIdentity()
     raw = bytes.fromhex(hex_str[2:])
-    length, pos = _read_compact(raw, 0)
-    text = raw[pos : pos + length].decode("utf-8", "replace")
+    fields, pos = [], 0
+    while pos < len(raw) and len(fields) < 7:
+        length, pos = _read_compact(raw, pos)
+        fields.append(raw[pos : pos + length].decode("utf-8", "replace"))
+        pos += length
+    fields += [""] * (7 - len(fields))
+    return SubnetIdentity(clean_name(fields[0]), clean_logo_url(fields[6]))
+
+
+def clean_name(text: str) -> str:
+    """
+    Owners can write anything here, so drop control and invisible characters, which could
+    disguise a name, and keep it to a sensible length.
+    """
     return " ".join("".join(c if c.isprintable() else " " for c in text).split())[:MAX_NAME_LENGTH].strip()
+
+
+def clean_logo_url(text: str) -> str:
+    """
+    The link if it is safe to hand to a browser, else ''. Owners choose it, so it must be a plain
+    https address on the public internet: nothing that could reach into the viewer's own network.
+    """
+    url = text.strip()
+    if len(url) > MAX_URL_LENGTH or any(not c.isprintable() or c in " \"'<>\\" for c in url):
+        return ""
+    try:
+        parts = urlsplit(url)
+        host, port = parts.hostname or "", parts.port
+    except ValueError:
+        return ""
+    if parts.scheme != "https" or port not in (None, 443) or parts.username is not None:
+        return ""
+    # A public name has a dot and ends in letters, which also rules out localhost and bare IP addresses.
+    ending = host.rpartition(".")[2]
+    if "." not in host or not ending[:1].isalpha() or ending in ("local", "localhost", "internal", "lan", "home", "test"):
+        return ""
+    if host == "github.com" and "/blob/" in parts.path:
+        # A link to GitHub's page about the file, not the file. Point at the image itself.
+        return "https://raw.githubusercontent.com" + parts.path.replace("/blob/", "/", 1)
+    return url
 
 
 def decode_u64_le(hex_str: Optional[str]) -> Optional[int]:
@@ -493,7 +536,7 @@ class SubtensorClient:
     def __init__(self, storage: Optional[Any] = None) -> None:
         self._unlocked: dict[str, str] = {}  # Mnemonics by wallet name. Memory only, never saved.
         self._cache_stakes: dict[tuple[NetworkId, str], tuple[float, list[StakePosition]]] = {}
-        self._cache_subnets: dict[NetworkId, tuple[float, dict[int, str]]] = {}
+        self._cache_subnets: dict[NetworkId, tuple[float, dict[int, SubnetIdentity]]] = {}
         self._cache_stats: dict[NetworkId, tuple[float, dict[int, dict[str, float]]]] = {}
         self._stats_parts: dict[tuple[NetworkId, str], tuple[float, dict[int, dict[str, float]]]] = {}
         self._stats_tasks: dict[NetworkId, asyncio.Task[None]] = {}
@@ -867,9 +910,9 @@ class SubtensorClient:
 
     # ---------- Subnets and pools ----------
 
-    async def _tradable_subnets(self, network: NetworkId) -> dict[int, str]:
+    async def _tradable_subnets(self, network: NetworkId) -> dict[int, SubnetIdentity]:
         """
-        Every subnet open for staking, with the name its owner set on-chain ('' if none).
+        Every subnet open for staking, with the name and logo its owner set on-chain, if any.
         Names and membership change rarely, so this is read far less often than prices.
         """
         cached = self._cache_subnets.get(network)
@@ -892,7 +935,7 @@ class SubtensorClient:
             result = await call("state_queryStorageAt", [[k for group in keys.values() for k in group]])
             values = dict(result[0]["changes"])
             subnets = {
-                n: decode_subnet_name(values.get(identity))
+                n: decode_subnet_identity(values.get(identity))
                 for n, (enabled, mechanism, identity) in sorted(keys.items())
                 # Mechanism 1 is a subnet with its own Alpha pool. Root and stable subnets have none.
                 if n != 0 and decode_uint_le(values.get(enabled)) and decode_uint_le(values.get(mechanism)) == 1
@@ -932,7 +975,8 @@ class SubtensorClient:
         return [
             SubnetPool(
                 netuid=netuid,
-                name=subnets[netuid],
+                name=subnets[netuid].name,
+                logoUrl=subnets[netuid].logo_url,
                 alphaPrice=round(tao / alpha, 9),
                 liquidityTao=round(tao, 2),
                 alphaReserve=round(alpha, 2),

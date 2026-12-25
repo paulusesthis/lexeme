@@ -3,6 +3,7 @@ import { ChevronDown, Search } from 'lucide-react'
 
 import { useTaoRoute } from '../../context/TaoRouteContext'
 import { cn } from '../../lib/cn'
+import { SubnetLogo } from '../ui/SubnetLogo'
 import { formatNumber, formatTao, subnetLabel } from '../../lib/format'
 import type { Subnet } from '../../data/mockData'
 
@@ -107,13 +108,14 @@ export function SubnetList({ subnets, selected, staked, onPick, onClose, classNa
             aria-selected={subnet.netuid === selected}
             onClick={() => onPick(subnet.netuid)}
             onPointerMove={() => i !== current && setActive(i)}
-            className={cn('flex cursor-pointer items-baseline justify-between gap-4 px-3 py-2 text-sm', i === current && 'bg-control')}
+            className={cn('flex cursor-pointer items-center gap-2.5 px-3 py-1.5 text-sm', i === current && 'bg-control')}
           >
-            <span className="min-w-0 truncate">
+            <SubnetLogo subnet={subnet} />
+            <span className="mr-auto min-w-0 truncate">
               <span className={subnet.name ? 'text-muted' : 'text-ink'}>SN{subnet.netuid}</span>{' '}
               <span className="font-medium text-ink">{subnet.name}</span>
             </span>
-            <span className="shrink-0 text-[13px] tabular-nums text-muted">
+            <span className="shrink-0 pl-2 text-[13px] tabular-nums text-muted">
               {held(subnet) > 0 ? (
                 <span className="text-ink">{formatTao(held(subnet))} staked</span>
               ) : (
@@ -157,7 +159,10 @@ export function SubnetPicker({
         onClick={() => setOpen(!open)}
         className="flex h-10 w-full items-center justify-between gap-3 rounded-lg border border-line bg-raised px-3 text-left text-sm font-medium text-ink transition-[border-color] duration-150 ease-out hover:border-line-strong"
       >
-        <span className="truncate">{subnetLabel(getSubnet(value))}</span>
+        <span className="flex min-w-0 items-center gap-2.5">
+          <SubnetLogo subnet={getSubnet(value)} className="size-5" />
+          <span className="truncate">{subnetLabel(getSubnet(value))}</span>
+        </span>
         <ChevronDown className="size-4 shrink-0 text-muted" aria-hidden="true" />
       </button>
       {open && (

@@ -52,6 +52,16 @@ function AppWorkspace({ appProps }: { appProps: AppScreenProps }) {
   )
 }
 
+const LAST_NETWORK_KEY = 'lexeme:lastNetwork'
+
+function readLastNetwork(): NetworkId {
+  try {
+    return localStorage.getItem(LAST_NETWORK_KEY) === 'finney' ? 'finney' : 'testnet'
+  } catch {
+    return 'testnet'
+  }
+}
+
 const LAST_NETUID_KEY = 'lexeme:lastNetuid'
 
 function readLastNetuid(): number {
@@ -67,13 +77,26 @@ function readLastNetuid(): number {
 export default function App() {
   const routerNavigate = useNavigate()
   const location = useLocation()
-  const [network, setNetwork] = useState<NetworkId>('testnet')
+  const [appNetwork, setAppNetwork] = useState<NetworkId>(readLastNetwork)
   const [trade, setTrade] = useState<TradeDraft>(() => ({
     netuid: readLastNetuid(),
   }))
   const isApp = location.pathname.startsWith('/app')
+  // The landing page always shows testnet. That is not the user's choice, so it never replaces the saved one.
+  const network = isApp ? appNetwork : 'testnet'
+
+  const chooseNetwork = (next: NetworkId) => {
+    setAppNetwork(next)
+    try {
+      localStorage.setItem(LAST_NETWORK_KEY, next)
+    } catch {
+      // Ignore storage errors
+    }
+  }
 
   const navigate: Navigate = (next, nextTrade) => {
+    // A subnet picked on the landing page is a testnet one, so open it there. Only for this visit: the saved choice stays.
+    if (!isApp && nextTrade?.netuid !== undefined) setAppNetwork('testnet')
     if (nextTrade) {
       if (nextTrade.netuid !== undefined) {
         try {
@@ -101,14 +124,14 @@ export default function App() {
 
   const appProps: AppScreenProps = {
     network,
-    onNetworkChange: setNetwork,
+    onNetworkChange: chooseNetwork,
     trade,
     onNavigate: navigate,
   }
 
   return (
     <MotionConfig reducedMotion="user">
-      <TaoRouteProvider network={network} setNetwork={setNetwork}>
+      <TaoRouteProvider network={network} setNetwork={chooseNetwork}>
         <LayoutGroup>
           {isApp ? (
             <motion.div

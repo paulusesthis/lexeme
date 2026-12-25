@@ -36,6 +36,7 @@ function readLastNetuid(fallback: number): number {
 
 export function CreateWatcher({ initialKind, trade, network, onCreate }: Props) {
   const { loading, subnets, getSubnet, wallet } = useTaoRoute()
+  const known = !loading && Boolean(wallet.balancesKnown)
   const [kind, setKind] = useState(initialKind)
   const [netuid, setNetuid] = useState(() => readLastNetuid(trade?.netuid ?? exampleTrade.netuid))
   const [target, setTarget] = useState(() =>
@@ -67,9 +68,9 @@ export function CreateWatcher({ initialKind, trade, network, onCreate }: Props) 
   }, [netuid])
 
   useEffect(() => {
-    if (loading || userEditedAmount.current) return
+    if (!known || userEditedAmount.current) return
     setAmount(String(suggested(side, netuid)))
-  }, [loading, network, side, netuid, wallet.freeTao, wallet.stakedByNetuid])
+  }, [known, network, side, netuid, wallet.freeTao, wallet.stakedByNetuid])
 
   // The remembered subnet may have no pool on this network.
   useEffect(() => {
@@ -87,7 +88,9 @@ export function CreateWatcher({ initialKind, trade, network, onCreate }: Props) 
   const movePct = percentToTarget(spot, targetPrice)
   const fits = (pct: number) => (direction === 'up' ? pct > 0 : pct < 0)
 
-  const targetError = !(targetPrice > 0)
+  const targetError = !known
+    ? ''
+    : !(targetPrice > 0)
     ? 'Enter a target price.'
     : !fits(movePct)
       ? `Choose a price ${direction === 'up' ? 'above' : 'below'} the current one.`
@@ -100,7 +103,9 @@ export function CreateWatcher({ initialKind, trade, network, onCreate }: Props) 
       : isInstant
         ? stakeable(wallet.freeTao, 1, wallet)
         : stakeableInSlices(wallet.freeTao, subnet.liquidityTao, maxSlippagePct || exampleTrade.maxSlippagePct, wallet)
-  const amountError = !(amountTao > 0)
+  const amountError = !known
+    ? ''
+    : !(amountTao > 0)
     ? 'Enter an amount.'
     : amountTao < 0.01
       ? 'The smallest amount is 0.01 TAO.'
@@ -109,7 +114,7 @@ export function CreateWatcher({ initialKind, trade, network, onCreate }: Props) 
           ? sliceError(quoteTrade(subnet.liquidityTao, amountTao, { maxSlippagePct: maxSlippagePct || 0.5 }).slices)
           : '')
   const slippageError = isInstant || (maxSlippagePct >= 0.1 && maxSlippagePct <= 20) ? '' : 'Use 0.1% to 20%.'
-  const invalid = Boolean(targetError || amountError || slippageError)
+  const invalid = !known || Boolean(targetError || amountError || slippageError)
   const quote = invalid ? null : quoteTrade(subnet.liquidityTao, amountTao, { maxSlippagePct: isInstant ? 20 : maxSlippagePct })
   const slices = !quote ? 0 : isInstant ? 1 : quote.slices
   const instantLossTao = quote ? (amountTao * quote.instantPct) / 100 : 0
@@ -231,7 +236,7 @@ export function CreateWatcher({ initialKind, trade, network, onCreate }: Props) 
             htmlFor="watcher-amount"
             aside={
               <span className="tabular-nums">
-                {formatBalance(balanceTao)} {side === 'stake' ? 'free' : 'staked'}
+                {known ? `${formatBalance(balanceTao)} ${side === 'stake' ? 'free' : 'staked'}` : 'Reading balance'}
               </span>
             }
           >
@@ -294,6 +299,8 @@ export function CreateWatcher({ initialKind, trade, network, onCreate }: Props) 
           <p className="mb-4 text-pretty text-sm leading-relaxed text-muted" aria-live="polite">
             {confirmation ? (
               <span className="text-ink">{confirmation}</span>
+            ) : !known ? (
+              'Reading your balance and live prices.'
             ) : !quote ? (
               'Fix the fields marked in red to create this watcher.'
             ) : isInstant ? (

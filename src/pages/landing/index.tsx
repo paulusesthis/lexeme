@@ -4,7 +4,6 @@ import { Menu, X } from 'lucide-react'
 import { Button } from '../../components/ui/Button'
 import { Logo } from '../../components/ui/Logo'
 import { FadeIn } from '../../components/ui/Motion'
-import { useTaoRoute } from '../../context/TaoRouteContext'
 import { githubUrl } from '../../data/mockData'
 import type { AppRoute, Navigate } from '../../types/routes'
 
@@ -20,14 +19,10 @@ type Props = Partial<typeof args> & { onNavigate?: Navigate }
 /** Route: / */
 export default function Landing(props: Props) {
   const { showcaseTab, cliOpen, onNavigate } = { ...args, ...props }
-  const { setNetwork } = useTaoRoute()
   const [tab, setTab] = useState(showcaseTab as AppRoute)
   const [showCli, setShowCli] = useState(cliOpen)
   const [showMenu, setShowMenu] = useState(false)
 
-  useEffect(() => {
-    setNetwork('testnet')
-  }, [setNetwork])
   useEffect(() => setTab(showcaseTab as AppRoute), [showcaseTab])
   useEffect(() => setShowCli(cliOpen), [cliOpen])
 

@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp } from 'lucide-react'
 
 import { Button } from '../../../components/ui/Button'
 import { SavePill } from '../../../components/ui/Pill'
+import { SubnetLogo } from '../../../components/ui/SubnetLogo'
 import { SubnetName } from '../../../components/ui/SubnetName'
 import { Table, Td, Th, Tr } from '../../../components/ui/Table'
 import { cn } from '../../../lib/cn'
@@ -89,9 +90,17 @@ export function PoolTable({ pools, amountTao, onTrade, limit, enterFrom, flush }
               style={entering ? ({ '--i': Math.min(i - enterFrom, 14) } as React.CSSProperties) : undefined}
             >
               <Td className="h-14 text-[15px]">
-                <span className="flex min-w-0 items-center gap-3 max-sm:flex-col max-sm:items-start max-sm:gap-1.5 max-sm:py-3">
-                  <SubnetName netuid={subnet.netuid} className="min-w-0 max-w-full" />
-                  <SavePill pct={quote.savedPct} />
+                <span className="flex min-w-0 items-center gap-3 max-lg:flex-col max-lg:items-start max-lg:gap-1.5 max-lg:py-3">
+                  <SubnetName logo netuid={subnet.netuid} className="min-w-0 max-w-full max-lg:hidden" />
+                  {/* On phones and tablets the number moves down beside the badge, leaving the first line to the name. */}
+                  <span className="flex max-w-full items-center gap-2.5 font-medium lg:hidden">
+                    <SubnetLogo subnet={subnet} />
+                    <span className="truncate">{subnet.name || subnetLabel(subnet)}</span>
+                  </span>
+                  <span className="flex items-center gap-2">
+                    {subnet.name && <span className="text-[13px] text-muted lg:hidden">SN{subnet.netuid}</span>}
+                    <SavePill pct={quote.savedPct} />
+                  </span>
                 </span>
               </Td>
               <Td numeric className="max-sm:hidden">

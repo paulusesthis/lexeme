@@ -27,7 +27,8 @@ type Props = Partial<typeof args> & AppScreenProps
 /** Route: /app/rebalancer */
 export default function Rebalancer(props: Props) {
   const { state, network = 'testnet', onNetworkChange, onNavigate } = { ...args, ...props }
-  const { loading, wallet, subnets, submitRebalance } = useTaoRoute()
+  const { loading: loadingData, wallet, subnets, submitRebalance } = useTaoRoute()
+  const loading = loadingData || !wallet.balancesKnown
 
   const hasStake = wallet.stakedTao >= 0.005
   const currentTargets = useMemo(() => targetsFromHoldings(wallet.stakedByNetuid), [wallet.stakedByNetuid])

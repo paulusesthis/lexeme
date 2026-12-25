@@ -9,6 +9,8 @@ export type Subnet = {
   netuid: number
   /** Set on-chain by the subnet's owner; empty if they have not. */
   name: string
+  /** Likewise. Always https, but it may be dead. */
+  logoUrl?: string
   /** Alpha spot price, in TAO. */
   alphaPrice: number
   /** Alpha price change over 24h, in percent. Null when unknown. */

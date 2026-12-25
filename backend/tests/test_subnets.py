@@ -6,16 +6,20 @@ import json
 import pytest
 
 from taoroute.subtensor_client import (
-    RAO, SubtensorClient, decode_subnet_name, paged_keys, reserve_keys, storage_key_u16_blake2_concat,
+    RAO, SubnetIdentity, SubtensorClient, decode_subnet_identity, paged_keys, reserve_keys, storage_key_u16_blake2_concat,
     storage_key_u16_identity, storage_prefix,
 )
 
 run = asyncio.run
 
 
-def name_hex(text):
-    raw = text.encode() if isinstance(text, str) else text
-    return "0x" + (bytes([len(raw) << 2]) + raw + b"\x00\x00").hex()
+def name_hex(text, logo=""):
+    """An on-chain identity: name, five fields we skip, the logo link, and one more."""
+    raw = b""
+    for field in (text, "https://repo", "", "", "", "A description", logo, "more"):
+        data = field.encode() if isinstance(field, str) else field
+        raw += (((len(data) << 2) | 1).to_bytes(2, "little") if len(data) > 63 else bytes([len(data) << 2])) + data
+    return "0x" + raw.hex()
 
 
 def u64(n):
@@ -28,13 +32,13 @@ class FakeNode:
     def __init__(self):
         self.storage, self.reads, self.down = {}, [], False
 
-    def subnet(self, netuid, tao=100, alpha=1000, enabled="0x01", mechanism="0x0100", name=None):
+    def subnet(self, netuid, tao=100, alpha=1000, enabled="0x01", mechanism="0x0100", name=None, logo=""):
         self.storage[storage_key_u16_identity("SubtensorModule", "SubtokenEnabled", netuid)] = enabled
         self.storage[storage_key_u16_identity("SubtensorModule", "SubnetMechanism", netuid)] = mechanism
         for key, value in zip(reserve_keys(netuid), (tao, alpha)):
             self.storage[key] = u64(int(value * RAO))
         if name is not None:
-            self.storage[storage_key_u16_blake2_concat("SubtensorModule", "SubnetIdentitiesV3", netuid)] = name_hex(name)
+            self.storage[storage_key_u16_blake2_concat("SubtensorModule", "SubnetIdentitiesV3", netuid)] = name_hex(name, logo)
 
     async def batch(self, network, calls, timeout=8.0):
         if self.down:
@@ -62,7 +66,7 @@ def node(monkeypatch):
 
 def test_lists_every_tradable_subnet_with_its_on_chain_name(node):
     node.subnet(0, mechanism="0x0000", name="root")
-    node.subnet(8, name="Vanta", tao=300, alpha=600)
+    node.subnet(8, name="Vanta", tao=300, alpha=600, logo="https://vanta.example/logo.png")
     node.subnet(120, name="Affine")
     node.subnet(300)
     node.subnet(44, enabled="0x00", name="Closed")
@@ -72,6 +76,7 @@ def test_lists_every_tradable_subnet_with_its_on_chain_name(node):
     pools = run(node.client.get_live_pools("testnet"))
     assert {n: p.name for n, p in pools.items()} == {8: "Vanta", 120: "Affine", 300: ""}
     assert (pools[8].alphaPrice, pools[8].liquidityTao) == (0.5, 300.0)
+    assert {n: p.logoUrl for n, p in pools.items()} == {8: "https://vanta.example/logo.png", 120: "", 300: ""}
 
 
 def test_renames_and_new_subnets_appear_without_a_code_change(node):
@@ -90,7 +95,7 @@ def test_an_old_list_is_kept_if_refreshing_it_fails(node, monkeypatch):
     run(client.get_live_pools("testnet"))
     client._cache_subnets["testnet"] = (0.0, client._cache_subnets["testnet"][1])
     node.down = True
-    assert run(client._tradable_subnets("testnet")) == {8: "Vanta"}
+    assert run(client._tradable_subnets("testnet")) == {8: SubnetIdentity("Vanta")}
     # Without live reserves, sample prices are shown and never named after a real subnet.
     pools = run(client.get_pools("testnet", max_age=0))
     assert all(p.source == "fallback" and p.name == "" for p in pools)
@@ -129,7 +134,45 @@ def test_more_than_one_page_of_subnets(node):
     ],
 )
 def test_names_are_made_safe_to_show(raw, shown):
-    assert decode_subnet_name(name_hex(raw)) == shown
+    assert decode_subnet_identity(name_hex(raw)).name == shown
+
+
+def test_missing_or_short_identities():
+    assert decode_subnet_identity(None) == SubnetIdentity("", "")
+    assert decode_subnet_identity("0x0c616263") == SubnetIdentity("abc", "")
+
+
+@pytest.mark.parametrize(
+    "link, kept",
+    [
+        ("https://x.example/a.png?v=1", True),
+        (" https://x.example/a.png ", True),
+        ("https://" + "a" * 60 + ".example/" + "b" * 200, True),
+        ("http://x.example/a.png", False),
+        ("javascript:alert(1)", False),
+        ("data:image/svg+xml,<svg/>", False),
+        ("https://localhost/a.png", False),
+        ("https://192.168.1.1/a.png", False),
+        ("https://[::1]/a.png", False),
+        ("https://2130706433/a.png", False),
+        ("https://router.local/a.png", False),
+        ("https://glyph.testnet.local/a.png", False),
+        ("https://x.example:8443/a.png", False),
+        ("https://user:pass@x.example/a.png", False),
+        ('https://x.example/a.png" onerror="x', False),
+        ("https://x.example/" + "a" * 600, False),
+        ("https://[bad/a.png", False),
+        ("-", False),
+        ("", False),
+    ],
+)
+def test_only_public_https_logos_are_passed_on(link, kept):
+    assert decode_subnet_identity(name_hex("n", link)).logo_url == (link.strip() if kept else "")
+
+
+def test_github_page_links_point_at_the_image():
+    page = "https://github.com/org/repo/blob/main/img/logo.png"
+    assert decode_subnet_identity(name_hex("n", page)).logo_url == "https://raw.githubusercontent.com/org/repo/main/img/logo.png"
 
 
 def test_yields_are_worked_out_for_any_subnet(node, monkeypatch):

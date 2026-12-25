@@ -24,7 +24,7 @@ export function TargetSlider({
   return (
     <div>
       <div className="flex items-center gap-2 text-sm">
-        <SubnetName netuid={netuid} className="mr-auto" />
+        <SubnetName logo netuid={netuid} className="mr-auto min-w-0" />
         <span className="font-medium tabular-nums">{pct}%</span>
         <button
           type="button"
