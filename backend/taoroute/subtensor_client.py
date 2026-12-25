@@ -35,7 +35,7 @@ from .errors import (
     WalletError,
     WalletSwitched,
 )
-from .models import LocalWalletInfo, NetworkStatus, SubnetPool, WalletState
+from .models import LocalWalletInfo, NetworkStatus, SubnetPool, Validator, WalletState
 
 log = logging.getLogger("lexeme")
 
@@ -51,6 +51,8 @@ MAX_REPLY_BYTES = 16 * 1024 * 1024
 KEYS_PER_READ = 5000
 MAX_NAME_LENGTH = 32
 MAX_URL_LENGTH = 500
+VALIDATORS_TTL = 600.0
+MIN_VALIDATOR_SHARE_PCT = 1.0
 SANDBOX_START_TAO = 500.0
 
 # Whose sandbox the current request or daemon tick is for. Only set on the hosted demo.
@@ -370,6 +372,29 @@ def ss58_to_pubkey(ss58: str) -> Optional[bytes]:
         return None
 
 
+def pubkey_to_ss58(pubkey: bytes) -> str:
+    payload = b"\x2a" + pubkey  # 42, the prefix Bittensor addresses use
+    payload += hashlib.blake2b(b"SS58PRE" + payload, digest_size=64).digest()[:2]
+    number, text = int.from_bytes(payload, "big"), ""
+    while number:
+        number, rest = divmod(number, 58)
+        text = _B58_ALPHABET[rest] + text
+    return text
+
+
+def recommend_validator(validators: list[Validator]) -> Optional[Validator]:
+    """
+    The best return after take, among validators holding a real share of the subnet's stake: the very top
+    is usually someone tiny whose latest epoch was a fluke. Near-ties go to whoever holds more stake.
+    """
+    earning = [v for v in validators if v.netApy]
+    pool = [v for v in earning if v.sharePct >= MIN_VALIDATOR_SHARE_PCT] or earning
+    if not pool:
+        return None
+    best = max(v.netApy or 0.0 for v in pool)
+    return max((v for v in pool if (v.netApy or 0.0) >= best * 0.99), key=lambda v: v.stakedAlpha)
+
+
 def storage_key_system_account(pubkey: bytes) -> str:
     h = hashlib.blake2b(pubkey, digest_size=16).digest()
     full = twox128("System") + twox128("Account") + h + pubkey
@@ -541,6 +566,8 @@ class SubtensorClient:
         self._cache_stats: dict[NetworkId, tuple[float, dict[int, dict[str, float]]]] = {}
         self._stats_parts: dict[tuple[NetworkId, str], tuple[float, dict[int, dict[str, float]]]] = {}
         self._stats_tasks: dict[NetworkId, asyncio.Task[None]] = {}
+        self._cache_validators: dict[tuple[NetworkId, int], tuple[float, list[Validator]]] = {}
+        self._validator_reads: dict[tuple[NetworkId, int], asyncio.Task[list[Validator]]] = {}
         self._storage = storage
         self._cache_pools: dict[NetworkId, tuple[float, list[SubnetPool]]] = {}
         self._cache_block: dict[NetworkId, tuple[float, int]] = {}
@@ -895,6 +922,84 @@ class SubtensorClient:
                 yields[netuid] = {"netApy": net_apy, "rawApy": raw_apy}
         return yields
 
+    async def get_validators(self, network: NetworkId, netuid: int) -> list[Validator]:
+        """
+        Everyone who paid stakers on this subnet in its latest epoch, recommended first, then by stake.
+        Empty if nobody did. Raises ChainUnavailable if that could not be read.
+        """
+        key = (network, netuid)
+        cached = self._cache_validators.get(key)
+        if cached and time.time() - cached[0] < VALIDATORS_TTL:
+            return cached[1]
+        read = self._validator_reads.get(key)
+        if read is None or read.done():  # Many visitors asking at once share one read.
+            read = self._validator_reads[key] = asyncio.create_task(self._fetch_validators(network, netuid))
+        try:
+            validators = await asyncio.shield(read)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            if cached:
+                return cached[1]
+            raise ChainUnavailable("Validators could not be read from the chain. Try again in a moment.") from exc
+        finally:
+            if read.done():
+                self._validator_reads.pop(key, None)
+        self._cache_validators[key] = (time.time(), validators)
+        return validators
+
+    async def _fetch_validators(self, network: NetworkId, netuid: int) -> list[Validator]:
+        suffix = struct.pack("<H", netuid).hex()
+        stake_prefix, take_prefix = storage_prefix("TotalHotkeyAlpha"), storage_prefix("Delegates")
+        owner_prefix, identity_prefix = storage_prefix("Owner"), storage_prefix("IdentitiesV2")
+        tempo_key = storage_prefix("Tempo") + suffix
+        async with self._side_connection(ENDPOINTS[network]) as call:
+
+            async def read(keys: list[str]) -> dict[str, Optional[str]]:
+                return dict((await call("state_queryStorageAt", [keys]))[0]["changes"]) if keys else {}
+
+            # Keys are prefix (66 characters with 0x), netuid (4), then the hashed hotkey ending in the hotkey itself.
+            dividend_keys = await paged_keys(call, storage_prefix("AlphaDividendsPerSubnet") + suffix)
+            hashed = [key[70:] for key in dividend_keys]
+            values = await read(
+                [tempo_key, *dividend_keys]
+                + [k for h in hashed for k in (stake_prefix + h + suffix, take_prefix + h, owner_prefix + h)]
+            )
+            owners = {h: values.get(owner_prefix + h) for h in hashed}
+            identity_keys = {
+                owner: identity_prefix + hashlib.blake2b(bytes.fromhex(owner[2:]), digest_size=16).hexdigest() + owner[2:]
+                for owner in owners.values()
+                if owner
+            }
+            identities = await read(list(identity_keys.values()))
+
+        tempo = decode_uint_le(values.get(tempo_key))
+        stakes = {h: decode_uint_le(values.get(stake_prefix + h + suffix)) or 0 for h in hashed}
+        total = sum(stakes.values())
+        if not tempo or not total:
+            return []
+        validators = []
+        for key, h in zip(dividend_keys, hashed):
+            dividend, stake = decode_uint_le(values.get(key)) or 0, stakes[h]
+            if not dividend or not stake:
+                continue
+            take = decode_uint_le(values.get(take_prefix + h))
+            owner = owners[h]
+            validators.append(
+                Validator(
+                    hotkey=pubkey_to_ss58(bytes.fromhex(h[-64:])),
+                    name=decode_subnet_identity(identities.get(identity_keys[owner])).name if owner else "",
+                    netApy=compound_pct(dividend / stake, BLOCKS_PER_DAY * 365 / (tempo + 1)),
+                    takePct=round((DEFAULT_VALIDATOR_TAKE if take is None else take / 65535) * 100, 1),
+                    stakedAlpha=round(stake / RAO, 2),
+                    sharePct=round(stake / total * 100, 2),
+                )
+            )
+        best = recommend_validator(validators)
+        if best:
+            best.recommended = True
+        return sorted(validators, key=lambda v: (not v.recommended, -v.stakedAlpha))
+
     async def _fetch_prices_24h_ago(self, network: NetworkId) -> dict[int, dict[str, float]]:
         subnets = await self._subnets(network)
         block = await self.get_live_block(network) - BLOCKS_PER_DAY
@@ -1198,6 +1303,7 @@ class SubtensorClient:
         to_netuid: Optional[int],
         to_alpha_price: float,
         sale: Optional[tuple[str, int]],
+        validator: Optional[str],
     ) -> tuple[str, int]:
         """Blocking SubstrateInterface sign + submit, run via asyncio.to_thread."""
         from substrateinterface import Keypair, SubstrateInterface  # type: ignore
@@ -1208,6 +1314,9 @@ class SubtensorClient:
         try:
 
             def resolve_hotkey(nid: int) -> str:
+                if validator:
+                    return validator
+                # Nobody on this subnet is paying stakers, so there is no better choice than its first validator.
                 ckey = (network, nid)
                 if ckey in self._cache_hotkey:
                     return self._cache_hotkey[ckey]
@@ -1260,6 +1369,7 @@ class SubtensorClient:
         to_alpha_price: float = 0.0,
         sale: Optional[tuple[str, int]] = None,
         wallet_key: Optional[str] = None,
+        validator: Optional[str] = None,
     ) -> tuple[Optional[str], int]:
         """
         Execute one slice on-chain (when dry_run=False and local coldkey is selected)
@@ -1296,6 +1406,7 @@ class SubtensorClient:
                     to_netuid,
                     to_alpha_price,
                     sale,
+                    validator,
                 )
             finally:
                 # Whatever happened, re-read balances from the chain next time.

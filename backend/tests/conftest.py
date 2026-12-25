@@ -10,6 +10,7 @@ import pytest
 
 from taoroute import keystore
 from taoroute.engine import ExecutionEngine
+from taoroute.errors import ChainUnavailable
 from taoroute.models import SubnetPool
 from taoroute.storage import Storage
 from taoroute.subtensor_client import SubtensorClient
@@ -22,6 +23,7 @@ class FakeChain(SubtensorClient):
         super().__init__(storage=storage)
         self.block = 1000
         self.online = True
+        self.validators = {}  # By netuid. None means they cannot be read.
         self.pools = [
             SubnetPool(netuid=1, name="Apex", alphaPrice=0.02, liquidityTao=1000.0),
             SubnetPool(netuid=64, name="Chutes", alphaPrice=0.05, liquidityTao=2000.0),
@@ -36,6 +38,11 @@ class FakeChain(SubtensorClient):
 
     async def _fetch_live_pools_rpc(self, network, only=None):
         return [p for p in self.pools if only is None or p.netuid in only] if self.online else []
+
+    async def get_validators(self, network, netuid):
+        if self.validators is None:
+            raise ChainUnavailable("offline")
+        return self.validators.get(netuid, [])
 
     async def get_pools(self, network="finney", max_age=15.0):
         self._cache_pools.clear()

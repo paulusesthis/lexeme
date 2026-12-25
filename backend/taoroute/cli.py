@@ -112,6 +112,33 @@ def pools(
 
 
 @app.command()
+def validators(
+    netuid: int = typer.Option(..., "--netuid"),
+    network: str = typer.Option("finney", "--network", "-n", help="finney or testnet"),
+    limit: int = typer.Option(15, "--limit", "-l"),
+):
+    """List who you can stake with on a subnet, and what they pay after their take."""
+    client, _, _ = _make_engine()
+    found = _run(client.get_validators(network, netuid))  # type: ignore[arg-type]
+    if not found:
+        console.print(f"[yellow]No validator on SN{netuid} is paying stakers right now.[/yellow]")
+        return
+    table = Table(title=f"Validators on SN{netuid}, {network}")
+    for column, justify in (("Validator", "left"), ("Net APY", "right"), ("Take", "right"), ("Share of stake", "right"), ("Hotkey", "left")):
+        table.add_column(column, justify=justify, no_wrap=column == "Hotkey")  # type: ignore[arg-type]
+    for v in found[: max(1, limit)]:
+        name = escape(v.name) or "(no name)"
+        table.add_row(
+            f"[bold green]{name} (recommended)[/bold green]" if v.recommended else name,
+            "-" if v.netApy is None else f"{v.netApy:.1f}%",
+            f"{v.takePct:g}%",
+            f"{v.sharePct:.1f}%",
+            v.hotkey,
+        )
+    console.print(table)
+
+
+@app.command()
 def quote(
     netuid: int = typer.Option(1, "--netuid"),
     amount: float = typer.Option(50.0, "--amount"),
@@ -143,6 +170,7 @@ def twap_stake(
     max_slippage: float = typer.Option(0.5, "--max-slippage"),
     interval: int = typer.Option(10, "--interval", help="Blocks between slices"),
     network: str = typer.Option("testnet", "--network"),
+    validator: Optional[str] = typer.Option(None, "--validator", help="Validator hotkey. See: lexeme validators"),
     dry_run: bool = typer.Option(True, "--dry-run/--live"),
 ):
     """Submit a slippage-capped TWAP stake order."""
@@ -156,12 +184,17 @@ def twap_stake(
         maxSlippagePct=max_slippage,
         intervalBlocks=interval,
         dryRun=dry_run,
+        hotkeySs58=validator,
     )
     job = _run(engine.submit_twap(req))
     console.print(
         f"[bold green]Created TWAP Job {job.label}[/bold green] "
         f"({job.action} {job.amountTao} TAO on SN{netuid}, {job.totalSlices} slices, status={job.status})"
     )
+    if job.validatorHotkey:
+        console.print(f"  Staking with {escape(job.validatorName) or 'an unnamed validator'} ({job.validatorHotkey})")
+    else:
+        console.print("[yellow]  No validator on this subnet is paying stakers right now, so this stake may earn nothing.[/yellow]")
 
 
 @twap_app.command("unstake")

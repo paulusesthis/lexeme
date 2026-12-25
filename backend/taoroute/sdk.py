@@ -16,6 +16,7 @@ from .models import (
     TradeDirection,
     TradeQuote,
     TwapRequest,
+    Validator,
     Watcher,
     WatcherCreate,
     WatcherKind,
@@ -66,6 +67,10 @@ class Router:
 
         return self._run(load())
 
+    def validators(self, netuid: int) -> list[Validator]:
+        """Validators paying stakers on a subnet. The first is the one Lexeme recommends."""
+        return self._run(self.client.get_validators(self.network, netuid))
+
     def quote(self, netuid: int, amount: float, max_slippage: float = 0.5, slices: Optional[int] = None) -> TradeQuote:
         return self._run(self.engine.get_quote(self.network, netuid, amount, max_slippage, slices))
 
@@ -79,7 +84,9 @@ class Router:
         interval_blocks: int = 10,
         auto_pause: bool = True,
         dry_run: Optional[bool] = None,
+        validator: Optional[str] = None,
     ) -> Job:
+        """`validator` is a hotkey from validators(). Without one, stake goes to the recommended validator."""
         req = TwapRequest(
             network=self.network,
             direction=direction,
@@ -89,6 +96,7 @@ class Router:
             slices=slices,
             intervalBlocks=interval_blocks,
             autoPause=auto_pause,
+            hotkeySs58=validator,
             dryRun=self.dry_run if dry_run is None else dry_run,
         )
         return self._run(self.engine.submit_twap(req))

@@ -49,6 +49,8 @@ class Storage:
                     pause_reason TEXT,
                     plan_json TEXT,
                     in_flight INTEGER NOT NULL DEFAULT 0,
+                    validator_hotkey TEXT NOT NULL DEFAULT '',
+                    validator_name TEXT NOT NULL DEFAULT '',
                     created_at TEXT NOT NULL
                 );
 
@@ -78,6 +80,7 @@ class Storage:
                     execution_mode TEXT NOT NULL DEFAULT 'twap',
                     status TEXT NOT NULL,
                     dry_run INTEGER NOT NULL DEFAULT 1,
+                    validator_hotkey TEXT NOT NULL DEFAULT '',
                     created_at TEXT NOT NULL
                 );
 
@@ -99,6 +102,13 @@ class Storage:
 
             if "in_flight" not in job_cols:
                 conn.execute("ALTER TABLE jobs ADD COLUMN in_flight INTEGER NOT NULL DEFAULT 0")
+            for table, columns, column in (
+                ("jobs", job_cols, "validator_hotkey"),
+                ("jobs", job_cols, "validator_name"),
+                ("watchers", cols, "validator_hotkey"),
+            ):
+                if column not in columns:
+                    conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
             for table, columns in (("jobs", job_cols), ("watchers", cols)):
                 if "number" not in columns:
                     conn.execute(f"ALTER TABLE {table} ADD COLUMN number INTEGER NOT NULL DEFAULT 0")
@@ -189,8 +199,8 @@ class Storage:
                 INSERT INTO jobs (
                     id, number, type, action, netuids_json, network, wallet_key, status,
                     amount_tao, total_slices, interval_blocks, max_slippage_pct,
-                    auto_pause, dry_run, pause_reason, plan_json, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    auto_pause, dry_run, pause_reason, plan_json, validator_hotkey, validator_name, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     job.id,
@@ -209,6 +219,8 @@ class Storage:
                     1 if job.dryRun else 0,
                     job.pauseReason,
                     json.dumps(plan_meta) if plan_meta else None,
+                    job.validatorHotkey,
+                    job.validatorName,
                     job.createdAt,
                 ),
             )
@@ -338,6 +350,8 @@ class Storage:
             dryRun=bool(row["dry_run"]),
             pauseReason=row["pause_reason"],
             createdAt=row["created_at"],
+            validatorHotkey=row["validator_hotkey"],
+            validatorName=row["validator_name"],
             log=slices,
         )
 
@@ -353,8 +367,8 @@ class Storage:
                 """
                 INSERT INTO watchers (
                     id, number, network, wallet_key, kind, netuid, target_price, amount_tao,
-                    max_slippage_pct, execution_mode, status, dry_run, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    max_slippage_pct, execution_mode, status, dry_run, validator_hotkey, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     watcher.id,
@@ -369,6 +383,7 @@ class Storage:
                     watcher.executionMode,
                     watcher.status,
                     1 if watcher.dryRun else 0,
+                    watcher.hotkeySs58 or "",
                     watcher.createdAt,
                 ),
             )
@@ -418,4 +433,5 @@ class Storage:
             status=row["status"],
             dryRun=bool(row["dry_run"]),
             createdAt=row["created_at"],
+            hotkeySs58=row["validator_hotkey"] or None,
         )

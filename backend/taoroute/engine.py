@@ -25,6 +25,7 @@ from .models import (
     SubnetPool,
     TradeQuote,
     TwapRequest,
+    Validator,
     Watcher,
     WatcherCreate,
 )
@@ -181,12 +182,13 @@ class ExecutionEngine:
             amount = float(spec["amountTao"])
             direction = str(spec.get("direction", "stake"))
             sale = (str(spec["hotkey"]), int(spec["alphaRao"])) if spec.get("hotkey") else None
+            validator = spec.get("validator")
         else:
             netuid = job.netuids[0]
             from_nid = to_nid = None
             amount = round(job.amountTao / max(1, job.totalSlices), 4)
             direction = "unstake" if "unstake" in job.action.lower() else "stake"
-            sale = None
+            sale = validator = None
 
         pools = await self.client.get_live_pools(
             job.network, max_age=SLICE_QUOTE_MAX_AGE, only={netuid} | ({int(from_nid)} if from_nid is not None else set())
@@ -227,6 +229,7 @@ class ExecutionEngine:
                 to_alpha_price=pool.alphaPrice,
                 sale=sale,
                 wallet_key=wallet_key,
+                validator=validator,
             )
         except Exception as exc:
             # We know how this ended, unlike a crash, so the slice is no longer in flight.
@@ -303,6 +306,7 @@ class ExecutionEngine:
                             intervalBlocks=1 if is_instant else 10,
                             autoPause=not is_instant,
                             dryRun=w.dryRun,
+                            hotkeySs58=await self._still_available(w),
                         ),
                         job_type="Limit",
                         action_label=f"{w.kind.replace('-', ' ').capitalize()} ({'Instant' if is_instant else 'TWAP'})",
@@ -345,11 +349,17 @@ class ExecutionEngine:
             slices=req.slices,
         )
         require_slices(quote.slices)
+        validator = None
+        if req.direction == "stake":
+            validator = await self._choose_validator(req.network, req.netuid, req.hotkeySs58, live=self._is_real(req.dryRun, wallet_key))
         block = await self.client.get_live_block(req.network)
         slice_tao = req.amountTao / quote.slices  # The quote's own figure is rounded for display
         specs: list[dict] = [
             {"netuid": req.netuid, "amountTao": slice_tao, "direction": req.direction} for _ in range(quote.slices)
         ]
+        if validator:
+            for spec in specs:
+                spec["validator"] = validator.hotkey
         if req.direction == "unstake" and is_local(wallet_key) and not req.dryRun:
             held = await self._sellable(req.network, wallet_key)
             specs = self._plan_sale(held, req.netuid, req.amountTao, quote.slices, quote.alphaPrice, {"direction": "unstake"})
@@ -390,9 +400,42 @@ class ExecutionEngine:
             autoPause=req.autoPause,
             dryRun=req.dryRun,
             createdAt=utc_now(),
+            validatorHotkey=validator.hotkey if validator else "",
+            validatorName=validator.name if validator else "",
             log=log,
         )
         return self.storage.create_job(job, plan_meta={"slices": specs}, wallet_key=wallet_key)
+
+    @staticmethod
+    def _is_real(dry_run: bool, wallet_key: str) -> bool:
+        return is_local(wallet_key) and not dry_run
+
+    async def _choose_validator(
+        self, network: NetworkId, netuid: int, hotkey: Optional[str], live: bool
+    ) -> Optional[Validator]:
+        """
+        The validator asked for, or else the recommended one. None if nobody on the subnet is paying stakers.
+        Settled once per order, so all of it ends up in one place.
+        """
+        try:
+            validators = await self.client.get_validators(network, netuid)
+        except ChainUnavailable:
+            if live or hotkey:
+                raise  # Never send real stake somewhere we have not checked.
+            return None
+        if hotkey:
+            chosen = next((v for v in validators if v.hotkey == hotkey), None)
+            if chosen is None:
+                raise InvalidOrder(f"That validator is not paying stakers on SN{netuid} right now. Choose another.")
+            return chosen
+        return next((v for v in validators if v.recommended), None)
+
+    async def _still_available(self, watcher: Watcher) -> Optional[str]:
+        """The validator picked when the watcher was made, unless it has since stopped paying. Then Lexeme picks."""
+        if not watcher.hotkeySs58:
+            return None
+        validators = await self.client.get_validators(watcher.network, watcher.netuid)
+        return watcher.hotkeySs58 if any(v.hotkey == watcher.hotkeySs58 for v in validators) else None
 
     def _require_wallet(self, wallet_key: str) -> None:
         if self.client.wallet_key != wallet_key:
@@ -468,13 +511,24 @@ class ExecutionEngine:
         held = await self._sellable(req.network, wallet_key) if is_local(wallet_key) and not req.dryRun else None
         self._require_wallet(wallet_key)
 
+        real = self._is_real(req.dryRun, wallet_key)
+        destinations = {
+            netuid: await self._choose_validator(req.network, netuid, None, live=real)
+            for netuid in {leg.toNetuid for leg in plan.legs}
+        }
+        self._require_wallet(wallet_key)
+
         slice_specs: list[dict] = []
         netuids: list[int] = []
         for leg in plan.legs:
             for n in (leg.fromNetuid, leg.toNetuid):
                 if n not in netuids:
                     netuids.append(n)
-            route = {"netuid": leg.toNetuid, "fromNetuid": leg.fromNetuid, "toNetuid": leg.toNetuid, "direction": "move"}
+            into = destinations.get(leg.toNetuid)
+            route = {
+                **({"validator": into.hotkey} if into else {}),
+                "netuid": leg.toNetuid, "fromNetuid": leg.fromNetuid, "toNetuid": leg.toNetuid, "direction": "move",
+            }
             if held is not None:
                 price = pool_map[leg.fromNetuid].alphaPrice
                 slice_specs += self._plan_sale(held, leg.fromNetuid, leg.amountTao, leg.slices, price, route)
@@ -534,6 +588,10 @@ class ExecutionEngine:
         quote = await self.get_quote(req.network, req.netuid, req.amountTao, req.maxSlippagePct)
         if req.executionMode == "twap":
             require_slices(quote.slices)
+        # Only a validator the user picked is kept. Otherwise the best one is chosen when the price is reached.
+        chosen = None
+        if req.hotkeySs58 and req.kind == "limit-stake":
+            chosen = await self._choose_validator(req.network, req.netuid, req.hotkeySs58, live=True)
         watcher = Watcher(
             id=self.storage.next_watcher_id(),
             network=req.network,
@@ -546,6 +604,7 @@ class ExecutionEngine:
             status="watching",
             dryRun=req.dryRun,
             createdAt=utc_now(),
+            hotkeySs58=chosen.hotkey if chosen else None,
         )
         return self.storage.create_watcher(watcher, wallet_key=wallet_key)
 

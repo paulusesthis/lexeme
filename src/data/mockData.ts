@@ -59,7 +59,7 @@ export const currentBlock = 4812940
 export const blockSeconds = 12
 
 /** Order Builder starting values; subnet, amount and slippage come from exampleTrade. */
-export const twapDefaults = { intervalBlocks: 10, autoPause: true }
+export const twapDefaults = { intervalBlocks: 10, autoPause: true, validator: null }
 
 /** Choices for the wait between slices, in blocks. */
 export const twapIntervals = [5, 10, 25, 50, 100]
@@ -146,6 +146,8 @@ export type Watcher = {
   amountTao: number
   maxSlippagePct: number
   executionMode?: WatcherExecutionMode
+  /** The validator the user picked. Without one, the best is chosen when the order is sent. */
+  hotkeySs58?: string
   status: 'watching' | 'paused'
 }
 
@@ -183,6 +185,9 @@ export type Job = {
   intervalBlocks: number
   maxSlippagePct: number
   createdAt?: string
+  /** Who the stake goes to, on a stake order. */
+  validatorHotkey?: string
+  validatorName?: string
   /** Why the job was paused, when the router did it. */
   pauseReason?: string
   /** Executed slices, oldest first. */

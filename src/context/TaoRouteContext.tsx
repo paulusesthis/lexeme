@@ -119,6 +119,7 @@ type TaoRouteContextValue = {
     intervalBlocks: number
     autoPause: boolean
     dryRun: boolean
+    hotkeySs58?: string
   }) => Promise<Job | null>
   updateJobStatus: (id: string, status: JobStatus) => Promise<void>
   createWatcher: (params: {
@@ -128,6 +129,7 @@ type TaoRouteContextValue = {
     amountTao: number
     maxSlippagePct: number
     executionMode?: 'twap' | 'instant'
+    hotkeySs58?: string
   }) => Promise<boolean>
   toggleWatcher: (id: string, nextStatus: 'watching' | 'paused') => Promise<void>
   deleteWatcher: (id: string) => Promise<void>

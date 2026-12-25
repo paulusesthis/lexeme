@@ -2,6 +2,7 @@ import React from 'react'
 import { ArrowRight } from 'lucide-react'
 
 import { SubnetPicker } from '../../../components/trade/SubnetPicker'
+import { ValidatorPicker } from '../../../components/trade/ValidatorPicker'
 import { Button } from '../../../components/ui/Button'
 import { Card } from '../../../components/ui/Card'
 import { Field, Input, Select } from '../../../components/ui/Field'
@@ -75,9 +76,21 @@ export function OrderBuilder({
             id="twap-subnet"
             value={order.netuid}
             staked={staking ? undefined : wallet.stakedByNetuid}
-            onChange={(netuid) => onChange({ netuid })}
+            onChange={(netuid) => onChange({ netuid, validator: null })}
           />
         </Field>
+
+        {staking && (
+          <Field label="Validator" htmlFor="twap-validator">
+            <ValidatorPicker
+              id="twap-validator"
+              netuid={order.netuid}
+              network={network}
+              value={order.validator}
+              onChange={(validator) => onChange({ validator })}
+            />
+          </Field>
+        )}
 
         <Field
           label="Amount"

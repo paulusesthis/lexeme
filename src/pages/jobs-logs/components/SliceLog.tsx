@@ -31,6 +31,16 @@ export function SliceLog({ job }: { job: Job }) {
         {!isPausedWithReason && `${statusLine(job, currentBlock)} `}
         Slippage cap {job.maxSlippagePct}%, {job.intervalBlocks} {job.intervalBlocks === 1 ? 'block' : 'blocks'} between
         slices.
+        {job.validatorHotkey && (
+          <>
+            {' '}
+            Staked with <span className="text-ink">{job.validatorName || 'an unnamed validator'}</span>{' '}
+            <span title={job.validatorHotkey}>
+              ({job.validatorHotkey.slice(0, 6)}…{job.validatorHotkey.slice(-4)})
+            </span>
+            .
+          </>
+        )}
       </p>
 
       {isPausedWithReason && (

@@ -71,6 +71,8 @@ export default function TwapRouter(props: Props) {
   useEffect(() => {
     userEditedAmount.current = false
   }, [wallet.mode, wallet.walletName, network])
+  // A validator belongs to one subnet on one network.
+  useEffect(() => setOrder((current) => ({ ...current, validator: null })), [network])
 
   // Sync default amount to live max balance once wallet loads (unless user manually edited it)
   useEffect(() => {
@@ -81,7 +83,7 @@ export default function TwapRouter(props: Props) {
   // The remembered subnet may have no pool on this network. Move to one that does, rather than quote the wrong pool.
   useEffect(() => {
     if (!loading && subnets.length > 0 && !subnets.some((s) => s.netuid === order.netuid)) {
-      setOrder((current) => ({ ...current, netuid: subnets[0].netuid }))
+      setOrder((current) => ({ ...current, netuid: subnets[0].netuid, validator: null }))
     }
   }, [loading, subnets, order.netuid])
 
@@ -112,6 +114,7 @@ export default function TwapRouter(props: Props) {
       intervalBlocks: order.intervalBlocks,
       autoPause: order.autoPause,
       dryRun,
+      hotkeySs58: order.side === 'stake' ? (order.validator ?? undefined) : undefined,
     })
     sending.current = false
     setPending(null)

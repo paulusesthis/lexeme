@@ -8,6 +8,8 @@ export type Order = {
   maxSlippagePct: number
   intervalBlocks: number
   autoPause: boolean
+  /** Hotkey of the validator the user picked, or null to use the recommended one. */
+  validator: string | null
 }
 
 export type Slice = {

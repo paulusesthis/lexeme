@@ -37,6 +37,7 @@ Under Bittensor dTAO, every subnet operates a constant-product AMM pool (`Subnet
 - Spaces fills across blocks (`intervalBlocks`) so pool liquidity can recover between slices. The first slice is sent immediately.
 - **On-Chain Price Limit:** Every live slice uses `add_stake_limit`, `remove_stake_limit`, or `move_stake_limit`, so the chain itself rejects a fill past your cap. A rejected slice is retried twice, then the job pauses.
 - **Auto-Pause Guardrail:** Re-quotes live pool depth before every slice and automatically pauses the job if real-time slippage would breach your cap.
+- **Validator Selection:** Stakes with the validator that pays best after its take, among those holding at least 1% of the subnet's stake, using the latest on-chain payout. You can choose another, and an order never splits between two.
 - **Dry-Run Preview:** Simulates the full slice schedule against live reserves before any transaction is signed.
 
 ![Lexeme TWAP Router](docs/images/twap.png)
@@ -213,6 +214,10 @@ lexeme quote --netuid 1 --amount 50 --max-slippage 0.5 --network testnet
 lexeme twap stake --netuid 1 --amount 10 --max-slippage 0.5 --interval 10 --network testnet --live
 lexeme twap unstake --netuid 1 --amount 5 --max-slippage 0.5 --network testnet --live
 
+# See who pays best on a subnet, and stake with someone in particular
+lexeme validators --netuid 64 --network finney
+lexeme twap stake --netuid 19 --amount 10 --validator <hotkey> --network testnet --live
+
 # Register a local Limit Stake, Take-Profit, or Stop-Loss price watcher
 lexeme limit --kind limit-stake --netuid 1 --target 0.00025 --amount 5 --max-slippage 0.5 --network testnet
 lexeme limit --kind take-profit --netuid 1 --target 0.00040 --amount 5 --max-slippage 0.5 --network testnet
@@ -241,6 +246,10 @@ print(f"Instant: -{quote.instantPct:.2f}% | TWAP ({quote.slices}x): -{quote.twap
 # 2. Submit a slippage-capped TWAP order (set dry_run=False for live execution)
 job = router.twap(netuid=1, amount=10.0, direction="stake", max_slippage=0.5, interval_blocks=10)
 print(job.label, job.status, f"{job.totalSlices} slices")
+
+# See who pays best on a subnet. Pass validator=<hotkey> to twap() to choose one yourself
+for v in router.validators(netuid=19)[:3]:
+    print(v.name or v.hotkey, v.netApy, "recommended" if v.recommended else "")
 
 # 3. Register a non-custodial price watcher ("limit-stake", "take-profit", or "stop-loss")
 watcher = router.limit(netuid=1, kind="limit-stake", target_price=0.00025, amount=5.0, max_slippage=0.5)
@@ -318,7 +327,7 @@ lexeme/
 ## Roadmap
 
 - **Mainnet Execution in the Web Terminal:** Explicit confirmation flow plus hardware wallet support.
-- **Multi-Validator Smart Routing:** Automatic validator selection weighted by take rate, uptime, and vtrust instead of UID 0 default.
+- **Validator History:** Weigh validators by their payouts over many epochs and by uptime, not only the latest payout.
 - **Cross-Subnet Atomic Pathfinding:** Multi-hop routing and emission-weighted auto-rebalancing schedules.
 - **Webhook & Telegram Alerts:** Push notifications on watcher triggers, auto-pauses, and completed TWAP jobs.
 

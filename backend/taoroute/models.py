@@ -29,6 +29,18 @@ class SubnetPool(BaseModel):
     source: Literal["live", "fallback"] = "live"
 
 
+class Validator(BaseModel):
+    """Someone to stake with on one subnet, and what they paid stakers in the latest epoch."""
+
+    hotkey: str
+    name: str = ""  # Set on-chain by its owner and not verified by anyone, so always show the hotkey too.
+    netApy: Optional[float] = None  # After their take
+    takePct: float
+    stakedAlpha: float
+    sharePct: float  # Of the stake held by all of this subnet's validators
+    recommended: bool = False
+
+
 class LocalWalletInfo(BaseModel):
     name: str
     address: str
@@ -100,7 +112,7 @@ class TwapRequest(BaseModel):
     intervalBlocks: int = Field(10, ge=1, le=500)
     autoPause: bool = True
     dryRun: bool = True
-    hotkeySs58: Optional[str] = None
+    hotkeySs58: Optional[str] = None  # The validator to stake with. Lexeme picks one if this is empty.
 
 
 class WatcherCreate(BaseModel):
@@ -112,6 +124,7 @@ class WatcherCreate(BaseModel):
     maxSlippagePct: float = Field(0.5, gt=0, le=20)
     executionMode: ExecutionMode = "twap"
     dryRun: bool = True
+    hotkeySs58: Optional[str] = None  # As on TwapRequest
 
 
 class Watcher(BaseModel):
@@ -127,6 +140,7 @@ class Watcher(BaseModel):
     status: WatcherStatus = "watching"
     dryRun: bool = True
     createdAt: str
+    hotkeySs58: Optional[str] = None
 
     @computed_field
     @property
@@ -197,6 +211,9 @@ class Job(BaseModel):
     dryRun: bool = True
     pauseReason: Optional[str] = None
     createdAt: str
+    # Who the stake goes to. Empty on an unstake, and on a rebalance, which can involve several.
+    validatorHotkey: str = ""
+    validatorName: str = ""
     log: list[JobSlice] = Field(default_factory=list)
 
     @computed_field

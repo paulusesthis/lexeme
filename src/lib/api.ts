@@ -16,6 +16,18 @@ export type LocalWalletInfo = {
   path: string
 }
 
+/** Someone to stake with. Names are set by the validator itself, so always show the hotkey too. */
+export type ValidatorResponse = {
+  hotkey: string
+  name: string
+  /** From the latest payout, after their take. */
+  netApy: number | null
+  takePct: number
+  stakedAlpha: number
+  sharePct: number
+  recommended: boolean
+}
+
 export type WalletResponse = {
   mode: 'sandbox' | 'local'
   walletName: string
@@ -87,6 +99,8 @@ export const api = {
   getHealth: (network: NetworkId) => request<NetworkStatusResponse>(`/api/health?network=${network}`),
   getStats: (network: NetworkId) => request<PoolStatsResponse>(`/api/stats?network=${network}`),
   getSubnets: (network: NetworkId) => request<Subnet[]>(`/api/subnets?network=${network}`),
+  getValidators: (netuid: number, network: NetworkId) =>
+    request<ValidatorResponse[]>(`/api/validators?netuid=${netuid}&network=${network}`),
   getWallet: (network: NetworkId) => request<WalletResponse>(`/api/wallet?network=${network}`),
   selectWallet: (body: { mode: 'sandbox' | 'local'; walletName?: string }, network: NetworkId) =>
     request<WalletResponse>(`/api/wallet/select?network=${network}`, {
@@ -115,6 +129,7 @@ export const api = {
     intervalBlocks: number
     autoPause: boolean
     dryRun: boolean
+    hotkeySs58?: string
   }) => request<Job>('/api/twap', { method: 'POST', body: JSON.stringify(body) }),
 
   pauseJob: (id: string) => request<Job>(`/api/jobs/${id}/pause`, { method: 'POST' }),
@@ -130,6 +145,7 @@ export const api = {
     maxSlippagePct: number
     executionMode?: 'twap' | 'instant'
     dryRun: boolean
+    hotkeySs58?: string
   }) => request<Watcher>('/api/watchers', { method: 'POST', body: JSON.stringify(body) }),
 
   pauseWatcher: (id: string) => request<Watcher>(`/api/watchers/${id}/pause`, { method: 'POST' }),

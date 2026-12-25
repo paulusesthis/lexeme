@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 
 import { SubnetPicker } from '../../../components/trade/SubnetPicker'
+import { ValidatorPicker } from '../../../components/trade/ValidatorPicker'
 import { Button } from '../../../components/ui/Button'
 import { Card } from '../../../components/ui/Card'
 import { Field, Input } from '../../../components/ui/Field'
@@ -54,6 +55,7 @@ export function CreateWatcher({ initialKind, trade, network, onCreate }: Props) 
   const [executionMode, setExecutionMode] = useState<WatcherExecutionMode>('twap')
   const [confirmation, setConfirmation] = useState('')
   const [creating, setCreating] = useState(false)
+  const [validator, setValidator] = useState<string | null>(null)
 
   const subnet = getSubnet(netuid)
   const spot = subnet.alphaPrice
@@ -76,6 +78,9 @@ export function CreateWatcher({ initialKind, trade, network, onCreate }: Props) 
   useEffect(() => {
     if (!loading && subnets.length > 0 && !subnets.some((s) => s.netuid === netuid)) setNetuid(subnets[0].netuid)
   }, [loading, subnets, netuid])
+
+  // A validator belongs to one subnet on one network.
+  useEffect(() => setValidator(null), [netuid, network])
 
   // Until the user picks a target, keep it a set distance from the live price, which loads after this form.
   useEffect(() => {
@@ -123,7 +128,15 @@ export function CreateWatcher({ initialKind, trade, network, onCreate }: Props) 
     event.preventDefault()
     if (invalid || creating) return
     setCreating(true)
-    const created = await onCreate({ kind, netuid, targetPrice, amountTao, maxSlippagePct, executionMode })
+    const created = await onCreate({
+      kind,
+      netuid,
+      targetPrice,
+      amountTao,
+      maxSlippagePct,
+      executionMode,
+      hotkeySs58: side === 'stake' ? (validator ?? undefined) : undefined,
+    })
     setCreating(false)
     if (!created) return
     setConfirmation(
@@ -189,6 +202,21 @@ export function CreateWatcher({ initialKind, trade, network, onCreate }: Props) 
               }}
             />
           </Field>
+
+          {side === 'stake' && (
+            <Field label="Validator" htmlFor="watcher-validator">
+              <ValidatorPicker
+                id="watcher-validator"
+                netuid={netuid}
+                network={network}
+                value={validator}
+                onChange={(hotkey) => {
+                  setValidator(hotkey)
+                  setConfirmation('')
+                }}
+              />
+            </Field>
+          )}
 
           <Field
             label="Target price"

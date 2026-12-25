@@ -25,6 +25,7 @@ from .models import (
     SubnetPool,
     TradeQuote,
     TwapRequest,
+    Validator,
     WalletSelectRequest,
     WalletState,
     WalletUnlockRequest,
@@ -129,6 +130,14 @@ async def stats(network: NetworkId = Query("testnet")):
 async def subnets(network: NetworkId = Query("finney")):
     client.refresh_market_stats_soon(network)
     return await client.get_pools(network)
+
+
+@app.get("/api/validators", response_model=list[Validator])
+async def validators(netuid: int = Query(..., ge=1, le=65535), network: NetworkId = Query("testnet")):
+    # Only for subnets that take stake, so this cannot be used to make the server read arbitrary ones.
+    if netuid not in await client.get_live_pools(network):
+        return []
+    return await client.get_validators(network, netuid)
 
 
 @app.get("/api/wallet", response_model=WalletState)

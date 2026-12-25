@@ -153,7 +153,8 @@ export default function Rebalancer(props: Props) {
                           , <Figure className="text-positive">{formatTao(saved)}</Figure> less than trading all at once
                         </>
                       )}
-                      . Each slice stays under {DEFAULT_REBALANCE_SLIPPAGE_PCT}%.
+                      . Each slice stays under {DEFAULT_REBALANCE_SLIPPAGE_PCT}%, and goes to the recommended validator on
+                      its new subnet.
                     </>
                   )}
                 </p>
