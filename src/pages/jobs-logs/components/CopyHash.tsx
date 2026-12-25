@@ -29,7 +29,7 @@ export function CopyHash({ hash, slice }: { hash: string | null; slice: number }
         aria-label={label}
         title={label}
         onClick={async () => setState((await copyText(hash)) ? 'copied' : 'failed')}
-        className="-mr-2 inline-flex size-8 items-center justify-center rounded-md transition-[background-color,color] duration-150 ease-out hover:bg-control hover:text-ink"
+        className="inline-flex h-8 w-6 items-center justify-end rounded-md transition-[color] duration-150 ease-out hover:text-ink"
       >
         <Icon
           className={state === 'copied' ? 'size-3.5 text-positive' : state === 'failed' ? 'size-3.5 text-negative' : 'size-3.5'}

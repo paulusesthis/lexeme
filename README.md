@@ -52,11 +52,19 @@ Under Bittensor dTAO, every subnet operates a constant-product AMM pool (`Subnet
 
 ![Lexeme Basket Rebalancer](docs/images/rebalancer.png)
 
-### 5. Jobs & Execution Logs
+### 5. Portfolio & Live Positions
+- Aggregates your total TAO value, staked vs. free balance, cumulative slippage saved, and live per-subnet positions read directly from Subtensor.
+- Displays Alpha held, spot price, 24h change, Net APY, and portfolio share for each staked subnet, with one-click **Take profit**, **Unstake**, **Rebalance**, and **Stake more** actions.
+
+![Lexeme Portfolio](docs/images/portfolio.png)
+
+### 6. Jobs & Execution Logs
 - Tracks active, paused, completed, aborted, and dry-run jobs scoped strictly by `(wallet, network)` in local SQLite.
 - Provides live **Pause / Resume / Abort** controls, per-slice fill logs, human-readable Subtensor error diagnostics (`SubtokenDisabled`, `AmountTooLow`, `InsufficientLiquidity`), and direct **Polkadot.js Explorer** and **Taostats** block links for on-chain coldkey fills.
 
-### 6. Dual Wallet Modes (Testnet Sandbox + Real On-Chain Execution)
+![Lexeme Jobs & Execution Logs](docs/images/jobs.png)
+
+### 7. Dual Wallet Modes (Testnet Sandbox + Real On-Chain Execution)
 - **Testnet Sandbox:** Starts with `500 TAO` (with one-click `+100 TAO` top-up) against live Bittensor Testnet block heights and pool reserves, so you can test every workflow immediately with zero setup.
 - **Local Coldkey (`~/.bittensor/wallets/`):** Generates or imports real SR25519 Bittensor coldkeys and signs/broadcasts real `SubtensorModule` stake, unstake, and move extrinsics on Bittensor Testnet (with live balance and stake reads and automatic `AlphaBalance` unit conversion).
 
@@ -64,7 +72,9 @@ Under Bittensor dTAO, every subnet operates a constant-product AMM pool (`Subnet
 
 ## Architecture
 
-![Lexeme Architecture](docs/images/architecture.svg)
+![Lexeme architecture: the terminal, CLI, SDK, daemon and coldkey run on your machine, and signed slices go to Bittensor](docs/images/architecture.svg)
+
+Everything except Bittensor runs on your machine. The web terminal, CLI, and SDK all place orders in one local job store. The execution daemon works through them slice by slice and signs each one locally, so your key is never sent anywhere.
 
 ---
 

@@ -1,93 +1,107 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 380" width="1120" height="380" role="img" aria-label="Lexeme Architecture Diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 600" width="1200" height="600" role="img" aria-labelledby="title desc">
+  <title id="title">How Lexeme works</title>
+  <desc id="desc">Everything except Bittensor runs on your machine. The web terminal places orders through a local API. The CLI and Python SDK write to the same SQLite database directly. The execution daemon picks up each job and, for every slice, waits for its block, reads the live pool, checks your slippage cap, signs with your coldkey, and sends the slice. Your key never leaves your machine.</desc>
   <defs>
-    <marker id="arrow-end" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#000000" />
+    <marker id="tip" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M1 1 7 4 1 7" fill="none" stroke="#8a8a93" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
     </marker>
-    <marker id="arrow-start" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-      <path d="M 10 1.5 L 0 5 L 10 8.5 z" fill="#000000" />
+    <marker id="tip-blue" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M1 1 7 4 1 7" fill="none" stroke="#60a5fa" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
     </marker>
+    <style>
+      text { font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; fill: #9a9aa3; font-size: 15px }
+      .name { fill: #ffffff; font-size: 17px; font-weight: 600 }
+      .head { fill: #ffffff; font-size: 21px; font-weight: 600; letter-spacing: -0.3px }
+      .step { fill: #ffffff; font-size: 16px }
+      .blue { fill: #93c5fd }
+      .mid { text-anchor: middle }
+      .box { fill: #0e0e10; stroke: #34343a }
+      .line { fill: none; stroke: #6b6b74; stroke-width: 1.5; marker-end: url(#tip) }
+      .out { fill: none; stroke: #60a5fa; stroke-width: 1.5; marker-end: url(#tip-blue) }
+    </style>
   </defs>
 
-  <!-- Pure white background for the entire diagram -->
-  <rect x="0" y="0" width="1120" height="380" rx="12" fill="#ffffff" stroke="#000000" stroke-width="1.5" />
+  <rect width="1200" height="600" rx="14" fill="#050505" />
 
-  <!-- Subtle section labels -->
-  <text x="150" y="34" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11" font-weight="600" letter-spacing="1.2" fill="#000000">CLIENT INTERFACES</text>
-  <text x="485" y="34" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11" font-weight="600" letter-spacing="1.2" fill="#000000">LOCAL EXECUTION ENGINE</text>
-  <text x="905" y="34" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11" font-weight="600" letter-spacing="1.2" fill="#000000">BITTENSOR NETWORK</text>
+  <!-- The trust boundary -->
+  <rect x="32" y="32" width="858" height="536" rx="12" fill="none" stroke="#ffffff" stroke-opacity="0.4" stroke-width="1.5" />
+  <text class="head" x="60" y="74">Your machine</text>
 
-  <!-- Dashed column dividers -->
-  <line x1="305" y1="24" x2="305" y2="356" stroke="#000000" stroke-width="1" stroke-dasharray="4 5" stroke-opacity="0.35" />
-  <line x1="680" y1="24" x2="680" y2="356" stroke="#000000" stroke-width="1" stroke-dasharray="4 5" stroke-opacity="0.35" />
+  <!-- Ways to place an order -->
+  <rect class="box" x="60" y="112" width="168" height="64" rx="8" />
+  <text class="name" x="78" y="140">Web terminal</text>
+  <text x="78" y="162">React</text>
 
-  <!-- Node 1: React + Vite Terminal -->
-  <g>
-    <rect x="36" y="72" width="232" height="84" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.75" />
-    <text x="152" y="106" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="14" font-weight="700" fill="#000000">React + Vite Terminal</text>
-    <text x="152" y="128" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" fill="#000000">Pools · TWAP · Limits · Rebalancer</text>
+  <rect class="box" x="60" y="244" width="168" height="48" rx="8" />
+  <text class="name" x="78" y="273">CLI</text>
+
+  <rect class="box" x="60" y="312" width="168" height="48" rx="8" />
+  <text class="name" x="78" y="341">Python SDK</text>
+
+  <!-- Local API -->
+  <rect class="box" x="300" y="112" width="216" height="64" rx="8" />
+  <text class="name" x="318" y="140">Local API</text>
+  <text x="318" y="162">FastAPI, token required</text>
+
+  <!-- Job store -->
+  <rect class="box" x="300" y="244" width="216" height="116" rx="8" />
+  <text class="name" x="318" y="274">Job store</text>
+  <text x="318" y="299">SQLite. Holds every job,</text>
+  <text x="318" y="320">slice and price watcher.</text>
+
+  <!-- Coldkey -->
+  <rect x="300" y="411" width="216" height="64" rx="8" fill="#0e0e10" stroke="#60a5fa" stroke-opacity="0.7" />
+  <text class="name" x="318" y="439">Coldkey</text>
+  <text x="318" y="461">Stays on this machine</text>
+
+  <!-- Execution daemon -->
+  <rect class="box" x="612" y="112" width="250" height="428" rx="8" />
+  <text class="name" x="634" y="146">Execution daemon</text>
+  <text x="634" y="168">Repeats for every slice</text>
+
+  <path d="M640 218V518" stroke="#34343a" stroke-width="1.5" />
+  <g fill="#0e0e10" stroke="#8a8a93" stroke-width="1.5">
+    <circle cx="640" cy="218" r="4.5" />
+    <circle cx="640" cy="293" r="4.5" />
+    <circle cx="640" cy="368" r="4.5" />
   </g>
+  <circle cx="640" cy="443" r="4.5" fill="#60a5fa" />
+  <circle cx="640" cy="518" r="4.5" fill="#60a5fa" />
+  <text class="step" x="660" y="223">Wait for its block</text>
+  <text class="step" x="660" y="298">Read the live pool</text>
+  <text class="step" x="660" y="373">Check your slippage cap</text>
+  <text class="step" x="660" y="448">Sign with your coldkey</text>
+  <text class="step" x="660" y="523">Send with a price limit</text>
 
-  <!-- Node 2: Typer CLI & Python SDK -->
-  <g>
-    <rect x="36" y="214" width="232" height="84" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.75" />
-    <text x="152" y="248" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="14" font-weight="700" fill="#000000">CLI &amp; Python SDK</text>
-    <text x="152" y="270" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" fill="#000000">lexeme CLI · Router SDK</text>
-  </g>
+  <!-- Bittensor -->
+  <text class="head" x="1012" y="74">Bittensor</text>
+  <rect class="box" x="1012" y="112" width="156" height="428" rx="8" />
+  <text class="name" x="1030" y="146">Subtensor</text>
+  <text x="1030" y="168">Finney or Testnet</text>
+  <text class="step" x="1030" y="290">Subnet pools</text>
+  <text x="1030" y="312">TAO and Alpha</text>
+  <text class="step" x="1030" y="478">Fills the slice</text>
+  <text x="1030" y="501">or rejects it if</text>
+  <text x="1030" y="521">past your limit</text>
 
-  <!-- Node 3: FastAPI + Execution Daemon -->
-  <g>
-    <rect x="355" y="142" width="270" height="88" rx="10" fill="#ffffff" stroke="#000000" stroke-width="2" />
-    <text x="490" y="176" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="14.5" font-weight="700" fill="#000000">FastAPI + Execution Daemon</text>
-    <text x="490" y="198" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" fill="#000000">AMM Slicer · Guardrails · Price Watchers</text>
-  </g>
+  <!-- Placing orders -->
+  <path class="line" d="M228 144H294" />
+  <path class="line" d="M408 176V238" />
+  <path class="line" d="M228 268H294" />
+  <path class="line" d="M228 336H294" />
 
-  <!-- Node 4: SQLite Local Storage -->
-  <g>
-    <rect x="355" y="278" width="128" height="68" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.75" />
-    <text x="419" y="308" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#000000">SQLite DB</text>
-    <text x="419" y="328" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11" fill="#000000">Jobs · Slices · Logs</text>
-  </g>
+  <!-- Jobs out, results back -->
+  <path class="line" d="M516 284H606" />
+  <text class="mid" x="561" y="273">Jobs</text>
+  <path class="line" d="M612 322H522" />
+  <text class="mid" x="567" y="346">Results</text>
 
-  <!-- Node 5: Local SR25519 Coldkey -->
-  <g>
-    <rect x="497" y="278" width="144" height="68" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.75" />
-    <text x="569" y="308" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13" font-weight="700" fill="#000000">Local Coldkey</text>
-    <text x="569" y="328" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11" fill="#000000">~/.bittensor/wallets</text>
-  </g>
+  <!-- Signing -->
+  <path class="out" d="M516 443H631" />
 
-  <!-- Node 6: Pooled Substrate WS RPC -->
-  <g>
-    <rect x="720" y="76" width="360" height="84" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.75" />
-    <text x="900" y="110" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="14" font-weight="700" fill="#000000">Pooled Substrate WebSocket RPC</text>
-    <text x="900" y="132" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" fill="#000000">Twox128 + Blake2b128Concat · substrate-interface</text>
-  </g>
-
-  <!-- Node 7: Bittensor Subtensor -->
-  <g>
-    <rect x="720" y="218" width="360" height="88" rx="10" fill="#ffffff" stroke="#000000" stroke-width="2" />
-    <text x="900" y="252" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="14.5" font-weight="700" fill="#000000">Bittensor Subtensor (Finney &amp; Testnet)</text>
-    <text x="900" y="274" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" fill="#000000">add_stake · remove_stake · move_stake · dTAO Pools</text>
-  </g>
-
-  <!-- Arrows: Terminal <-> Daemon -->
-  <path d="M 268 114 L 320 114 L 320 172 L 352 172" fill="none" stroke="#000000" stroke-width="1.6" marker-start="url(#arrow-start)" marker-end="url(#arrow-end)" />
-
-  <!-- Arrows: CLI <-> Daemon -->
-  <path d="M 268 256 L 320 256 L 320 202 L 352 202" fill="none" stroke="#000000" stroke-width="1.6" marker-start="url(#arrow-start)" marker-end="url(#arrow-end)" />
-
-  <!-- Arrow: Daemon <-> SQLite -->
-  <path d="M 419 230 L 419 275" fill="none" stroke="#000000" stroke-width="1.6" marker-start="url(#arrow-start)" marker-end="url(#arrow-end)" />
-
-  <!-- Arrow: Daemon -> Coldkey (Sign locally) -->
-  <path d="M 569 230 L 569 275" fill="none" stroke="#000000" stroke-width="1.6" marker-end="url(#arrow-end)" />
-  <rect x="530" y="242" width="78" height="18" rx="4" fill="#ffffff" />
-  <text x="569" y="255" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10.5" font-weight="600" fill="#000000">Sign locally</text>
-
-  <!-- Arrow: Daemon <-> RPC -->
-  <path d="M 625 186 L 664 186 L 664 118 L 717 118" fill="none" stroke="#000000" stroke-width="1.6" marker-start="url(#arrow-start)" marker-end="url(#arrow-end)" />
-
-  <!-- Arrow: RPC <-> Subtensor -->
-  <path d="M 900 160 L 900 215" fill="none" stroke="#000000" stroke-width="1.6" marker-start="url(#arrow-start)" marker-end="url(#arrow-end)" />
-  <rect x="815" y="178" width="170" height="20" rx="4" fill="#ffffff" />
-  <text x="900" y="192" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10.5" font-weight="600" fill="#000000">Live Pool RPC &amp; Extrinsics</text>
+  <!-- Crossing the boundary -->
+  <path class="line" d="M1012 293H868" />
+  <text class="mid" x="951" y="281">Live prices</text>
+  <path class="out" d="M862 518H1006" />
+  <text class="mid blue" x="951" y="506">Signed slices</text>
 </svg>
