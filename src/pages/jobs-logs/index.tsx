@@ -11,7 +11,7 @@ import type { AppScreenProps } from '../../types/routes'
 
 import { JobRow } from './components/JobRow'
 
-type Filter = 'all' | Exclude<JobStatus, 'aborted'>
+type Filter = 'all' | JobStatus
 
 type Props = AppScreenProps & Partial<typeof args>
 
@@ -101,7 +101,7 @@ export const args = {
 }
 
 export const argTypes = {
-  filter: { control: 'select', options: ['all', 'running', 'paused', 'completed', 'dry-run'] },
+  filter: { control: 'select', options: ['all', 'running', 'paused', 'completed', 'aborted', 'dry-run'] },
 }
 
 const filters: { value: Filter; label: string }[] = [
@@ -109,5 +109,6 @@ const filters: { value: Filter; label: string }[] = [
   { value: 'running', label: 'Running' },
   { value: 'paused', label: 'Paused' },
   { value: 'completed', label: 'Completed' },
+  { value: 'aborted', label: 'Aborted' },
   { value: 'dry-run', label: 'Dry run' },
 ]

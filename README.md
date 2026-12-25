@@ -40,36 +40,40 @@ You can use it from the web terminal, the [command line](#command-line), [Python
 
 You need **Python 3.11 to 3.13** and **Node.js 20.19+ or 22.12+**.
 
-**1. Start the backend.** It serves the API and sends your orders, so keep it running.
-
 ```bash
 git clone https://github.com/paulusesthis/lexeme.git
 cd lexeme
-python3 -m venv backend/.venv
-source backend/.venv/bin/activate
+npm start
+```
+
+The first start installs everything, which takes a few minutes. When it says Lexeme is ready, open http://localhost:5173. Orders only run while that window is open. Press Ctrl+C to stop.
+
+You start in a **sandbox** with 500 TAO to trade. Prices are live, fills are simulated, and no wallet is needed.
+
+<details>
+<summary>Install and start each part yourself</summary>
+
+Backend, which serves the API and sends your orders:
+
+```bash
+python3 -m venv backend/.venv            # Windows: py -3.12 -m venv backend/.venv
+source backend/.venv/bin/activate        # Windows: see Command line below
 pip install -e ./backend
 lexeme serve
 ```
 
-On Windows, replace the third and fourth lines:
-
-```powershell
-py -3.12 -m venv backend/.venv
-backend/.venv/Scripts/Activate.ps1    # In Git Bash: source backend/.venv/Scripts/activate
-```
-
-**2. Start the web terminal** in a second terminal, from the `lexeme` folder.
+Web terminal, in a second window:
 
 ```bash
 npm install
 npm run dev
 ```
 
-Open http://localhost:5173. You start in a **sandbox** with 500 TAO to trade. Prices are live, fills are simulated, and no wallet is needed.
+</details>
 
 ## Make a real trade on testnet
 
-1. With the virtual environment active, create a coldkey. Choose a passphrase and write down the mnemonic it prints.
+1. Open a second window and turn on the [`lexeme` command](#command-line). Create a coldkey, choose a passphrase and write down the mnemonic it prints.
    ```bash
    lexeme wallet create --name main
    ```
@@ -82,7 +86,15 @@ Open http://localhost:5173. You start in a **sandbox** with 500 TAO to trade. Pr
 
 ## Command line
 
-Trades are dry runs unless you add `--live`. Live orders are sent by `lexeme serve`, so it must be running. They use the active wallet, which is the sandbox until you change it.
+Turn on the `lexeme` command in each new window, from the `lexeme` folder:
+
+```bash
+source backend/.venv/bin/activate        # macOS and Linux
+source backend/.venv/Scripts/activate    # Windows, Git Bash
+backend/.venv/Scripts/Activate.ps1       # Windows, PowerShell
+```
+
+Trades are dry runs unless you add `--live`. Live orders are sent by the backend, so Lexeme must be running. They use the active wallet, which is the sandbox until you change it.
 
 ```bash
 # Look around
@@ -119,10 +131,12 @@ job = router.twap(netuid=27, amount=10, direction="stake", validator=best.hotkey
 print(job.label, job.status, job.totalSlices)
 
 router.limit(netuid=27, kind="stop-loss", target_price=0.0001, amount=5)
-router.rebalance(targets={27: 60, 64: 40})
+
+plan = router.plan_rebalance(targets={27: 60, 64: 40})  # router.rebalance() carries it out
+print(plan.totalMoveTao, "TAO to move")
 ```
 
-`Router(wallet="main")` switches the active wallet, for the web terminal too. `router.pools()` and `router.plan_rebalance()` only read.
+`Router(wallet="main")` switches the active wallet, for the web terminal too. Orders that cannot be placed raise a `LexemeError` that says why.
 
 ## REST API
 
@@ -156,7 +170,7 @@ Every route and its fields are described at `/openapi.json`, using the same toke
 
 ## Settings
 
-Set these as environment variables before `lexeme serve`. All are optional.
+Set these as environment variables before starting Lexeme. All are optional.
 
 | Variable | What it does |
 | --- | --- |
@@ -173,7 +187,7 @@ To host the web terminal separately from the API, build it with `VITE_API_URL` s
 ## Limits and what is next
 
 - **Savings are estimates.** They assume the pool recovers between slices. The price can also move while an order runs, and each slice pays its own network fee of about 0.0009 TAO.
-- **Your machine has to stay on.** Orders and watchers only run while `lexeme serve` does.
+- **Your machine has to stay on.** Orders and watchers only run while Lexeme does.
 - **APY looks at one payout.** Next: compare validators over many payouts and by uptime.
 - **No alerts yet.** Next: webhook and Telegram messages when an order fills, pauses or triggers.
 - **No mainnet trading in the web terminal yet.** Next: a clear confirmation step and hardware wallet support.

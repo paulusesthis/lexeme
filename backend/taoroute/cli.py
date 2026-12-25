@@ -397,6 +397,7 @@ def wallet_use(
 def serve(
     host: str = typer.Option("127.0.0.1", "--host"),
     port: int = typer.Option(8000, "--port"),
+    access_log: bool = typer.Option(True, "--access-log/--no-access-log", help="Print every request"),
 ):
     """Start the local Lexeme FastAPI + execution daemon server."""
     from .api import client
@@ -412,4 +413,4 @@ def serve(
     elif client._wallet_mode == "local" and client._key_status(name) == "plaintext":
         console.print(f"[yellow]The key for '{name}' is not encrypted. Run: lexeme wallet encrypt --name {name}[/yellow]")
 
-    uvicorn.run("taoroute.api:app", host=host, port=port, reload=False)
+    uvicorn.run("taoroute.api:app", host=host, port=port, reload=False, access_log=access_log)

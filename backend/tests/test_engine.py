@@ -119,6 +119,15 @@ def test_rebalance_slices_stay_under_the_cap(engine, chain):
     assert job.log and all(s.slippagePct <= req.maxSlippagePct for s in job.log)
 
 
+@pytest.mark.parametrize("staked, reason", [({}, "nothing staked"), ({1: 50.0, 64: 50.0}, "already matches")])
+def test_a_rebalance_with_nothing_to_move_is_refused(engine, chain, storage, staked, reason):
+    chain._save_sandbox(500.0, staked)
+    req = RebalanceExecuteRequest(targets=[TargetWeight(netuid=1, pct=50), TargetWeight(netuid=64, pct=50)], dryRun=False)
+    with pytest.raises(InvalidOrder, match=reason):
+        run(engine.submit_rebalance(req))
+    assert storage.list_jobs() == []
+
+
 def test_ids_are_never_reused(engine, storage):
     ids = [run(engine.create_watcher(watcher())).id for _ in range(3)]
     storage.delete_watcher(ids[0])

@@ -504,6 +504,10 @@ class ExecutionEngine:
             require_live_allowed(req.network)
         self._limit_demo(wallet_key)
         plan = await self.build_rebalance_plan(req)
+        if plan.totalStakedTao <= 0:
+            raise InvalidOrder("You have nothing staked on this network yet, so there is nothing to rebalance. Stake into a subnet first.")
+        if not plan.legs:
+            raise InvalidOrder("Your stake already matches these targets, so there is nothing to move.")
         require_slices(plan.totalSlices)
         pool_map = await self.client.get_live_pools(req.network)
         block = await self.client.get_live_block(req.network)
@@ -538,8 +542,6 @@ class ExecutionEngine:
                 slice_specs.append({**route, "amountTao": per_slice})
 
         require_slices(len(slice_specs))
-        if not slice_specs:
-            netuids = [t.netuid for t in req.targets] or [1]
 
         log: list[JobSlice] = []
         status = "dry-run" if req.dryRun else "running"
@@ -567,9 +569,9 @@ class ExecutionEngine:
             action="Rebalance",
             netuids=netuids,
             network=req.network,
-            status=status if slice_specs else "completed",  # type: ignore[arg-type]
+            status=status,  # type: ignore[arg-type]
             amountTao=plan.totalMoveTao,
-            totalSlices=max(1, len(slice_specs)),
+            totalSlices=len(slice_specs),
             intervalBlocks=req.intervalBlocks,
             maxSlippagePct=req.maxSlippagePct,
             autoPause=True,
