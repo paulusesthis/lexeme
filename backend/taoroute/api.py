@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import secrets
 from contextlib import asynccontextmanager
 from typing import Optional
@@ -57,6 +58,13 @@ DEMO = public_demo()
 TOKEN = "" if DEMO else api_token()
 ALLOWED_ORIGINS = allowed_origins()
 ALLOWED_HOSTS = allowed_hosts()
+VISITOR_ID = re.compile(r"[A-Za-z0-9-]{16,64}")
+
+
+def _sandbox_owner(request: Request) -> str:
+    """On the hosted demo each browser sends its own random ID and gets its own sandbox."""
+    visitor = request.headers.get("x-lexeme-visitor", "")
+    return f"sandbox:{visitor}" if DEMO and VISITOR_ID.fullmatch(visitor) else "sandbox"
 
 
 def _refusal(request: Request) -> Optional[tuple[int, str]]:
@@ -84,7 +92,8 @@ async def guard(request: Request, call_next):
     refusal = None if DEMO else _refusal(request)
     if refusal:
         return JSONResponse({"detail": refusal[1]}, status_code=refusal[0])
-    return await call_next(request)
+    with client.acting_for(_sandbox_owner(request)):
+        return await call_next(request)
 
 
 @app.exception_handler(LexemeError)
@@ -182,6 +191,8 @@ async def create_watcher(req: WatcherCreate):
 
 @app.post("/api/watchers/{watcher_id}/pause", response_model=Watcher)
 async def pause_watcher(watcher_id: str):
+    if not storage.owns("watchers", watcher_id, client.wallet_key):
+        raise HTTPException(status_code=404, detail="Watcher not found")
     w = storage.update_watcher_status(watcher_id, "paused")
     if not w:
         raise HTTPException(status_code=404, detail="Watcher not found")
@@ -190,6 +201,8 @@ async def pause_watcher(watcher_id: str):
 
 @app.post("/api/watchers/{watcher_id}/resume", response_model=Watcher)
 async def resume_watcher(watcher_id: str):
+    if not storage.owns("watchers", watcher_id, client.wallet_key):
+        raise HTTPException(status_code=404, detail="Watcher not found")
     w = storage.update_watcher_status(watcher_id, "watching")
     if not w:
         raise HTTPException(status_code=404, detail="Watcher not found")
@@ -198,6 +211,8 @@ async def resume_watcher(watcher_id: str):
 
 @app.delete("/api/watchers/{watcher_id}")
 async def delete_watcher(watcher_id: str):
+    if not storage.owns("watchers", watcher_id, client.wallet_key):
+        raise HTTPException(status_code=404, detail="Watcher not found")
     deleted = storage.delete_watcher(watcher_id)
     if not deleted:
         raise HTTPException(status_code=404, detail="Watcher not found")
@@ -224,6 +239,8 @@ async def list_jobs(
 
 @app.get("/api/jobs/{job_id}", response_model=Job)
 async def get_job(job_id: str):
+    if not storage.owns("jobs", job_id, client.wallet_key):
+        raise HTTPException(status_code=404, detail="Job not found")
     job = storage.get_job(job_id)
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
@@ -232,6 +249,8 @@ async def get_job(job_id: str):
 
 @app.post("/api/jobs/{job_id}/pause", response_model=Job)
 async def pause_job(job_id: str):
+    if not storage.owns("jobs", job_id, client.wallet_key):
+        raise HTTPException(status_code=404, detail="Job not found")
     job = storage.update_job_status(job_id, "paused", pause_reason="Paused by operator.")
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
@@ -240,6 +259,8 @@ async def pause_job(job_id: str):
 
 @app.post("/api/jobs/{job_id}/resume", response_model=Job)
 async def resume_job(job_id: str):
+    if not storage.owns("jobs", job_id, client.wallet_key):
+        raise HTTPException(status_code=404, detail="Job not found")
     job = storage.update_job_status(job_id, "running", pause_reason=None)
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
@@ -248,6 +269,8 @@ async def resume_job(job_id: str):
 
 @app.post("/api/jobs/{job_id}/abort", response_model=Job)
 async def abort_job(job_id: str):
+    if not storage.owns("jobs", job_id, client.wallet_key):
+        raise HTTPException(status_code=404, detail="Job not found")
     job = storage.update_job_status(job_id, "aborted", pause_reason="Aborted by operator.")
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")

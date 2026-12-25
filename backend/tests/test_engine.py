@@ -113,7 +113,7 @@ def test_abort_during_the_last_slice_stands(engine, chain, storage, monkeypatch)
 
 
 def test_rebalance_slices_stay_under_the_cap(engine, chain):
-    chain._local_wallet_staked = {1: 100.0}
+    chain._save_sandbox(500.0, {1: 100.0})
     req = RebalanceExecuteRequest(targets=[TargetWeight(netuid=1, pct=50), TargetWeight(netuid=64, pct=50)])
     job = run(engine.submit_rebalance(req))
     assert job.log and all(s.slippagePct <= req.maxSlippagePct for s in job.log)

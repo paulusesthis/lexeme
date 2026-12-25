@@ -7,7 +7,9 @@ import logging
 import math
 import struct
 import time
-from typing import Any, Callable, Literal, NamedTuple, Optional
+from contextlib import contextmanager
+from contextvars import ContextVar
+from typing import Any, Callable, Iterator, Literal, NamedTuple, Optional
 
 import websockets
 
@@ -31,6 +33,10 @@ log = logging.getLogger("lexeme")
 RAO = 1_000_000_000
 BLOCKS_PER_DAY = 86400 // BLOCK_SECONDS
 MARKET_STATS_TTL = 600.0
+SANDBOX_START_TAO = 500.0
+
+# Whose sandbox the current request or daemon tick is for. Only set on the hosted demo.
+_sandbox_owner: ContextVar[str] = ContextVar("sandbox_owner", default="sandbox")
 MAINNET_LOCKED_MESSAGE = (
     "Finney Mainnet is dry-run only. Set LEXEME_ALLOW_MAINNET=1 to allow live mainnet orders."
 )
@@ -433,18 +439,12 @@ class SubtensorClient:
         self._sdk_available = self._check_sdk()
         self._wallet_mode: Literal["sandbox", "local"] = "sandbox"
         self._selected_wallet_name: str = DEFAULT_WALLET_NAME
-        self._local_wallet_staked: dict[int, float] = {}
-        self._local_wallet_free: float = 500.0
-        self._load_sandbox_state()
+        self._unsaved_sandboxes: dict[str, dict] = {}  # Used only when there is no storage
+        self._load_active_wallet()
 
-    def _load_sandbox_state(self) -> None:
+    def _load_active_wallet(self) -> None:
         if not self._storage:
             return
-        saved = self._storage.get_state("sandbox_wallet")
-        if saved:
-            self._local_wallet_free = float(saved.get("freeTao", 500.0))
-            raw_staked = saved.get("stakedByNetuid", {})
-            self._local_wallet_staked = {int(k): float(v) for k, v in raw_staked.items() if float(v) > 0}
         active = self._storage.get_state("active_wallet")
         if active:
             mode = active.get("mode")
@@ -453,16 +453,37 @@ class SubtensorClient:
             if active.get("walletName"):
                 self._selected_wallet_name = str(active["walletName"])
 
-    def _save_sandbox_state(self) -> None:
-        if not self._storage:
-            return
-        self._storage.set_state(
-            "sandbox_wallet",
-            {
-                "freeTao": round(self._local_wallet_free, 4),
-                "stakedByNetuid": {str(k): round(v, 4) for k, v in self._local_wallet_staked.items() if v > 0},
-            },
-        )
+    @contextmanager
+    def acting_for(self, sandbox_owner: str) -> Iterator[None]:
+        """Use one visitor's sandbox, jobs and watchers for the duration of the block."""
+        token = _sandbox_owner.set(sandbox_owner)
+        try:
+            yield
+        finally:
+            _sandbox_owner.reset(token)
+
+    @staticmethod
+    def _sandbox_state_key() -> str:
+        # "sandbox" -> "sandbox_wallet", "sandbox:<visitor>" -> "sandbox_wallet:<visitor>"
+        return _sandbox_owner.get().replace("sandbox", "sandbox_wallet", 1)
+
+    def _load_sandbox(self) -> tuple[float, dict[int, float]]:
+        """Free TAO and TAO staked per subnet. A visitor with nothing saved gets a fresh sandbox."""
+        key = self._sandbox_state_key()
+        saved = (self._storage.get_state(key) if self._storage else self._unsaved_sandboxes.get(key)) or {}
+        staked = {int(k): float(v) for k, v in saved.get("stakedByNetuid", {}).items() if float(v) > 0}
+        return float(saved.get("freeTao", SANDBOX_START_TAO)), staked
+
+    def _save_sandbox(self, free: float, staked: dict[int, float]) -> None:
+        state = {
+            "freeTao": round(free, 4),
+            "stakedByNetuid": {str(k): round(v, 4) for k, v in staked.items() if v > 0},
+        }
+        key = self._sandbox_state_key()
+        if self._storage:
+            self._storage.set_state(key, state)
+        else:
+            self._unsaved_sandboxes[key] = state
 
     @staticmethod
     def _check_sdk() -> bool:
@@ -483,7 +504,7 @@ class SubtensorClient:
 
     @property
     def wallet_key(self) -> str:
-        return "sandbox" if self._wallet_mode == "sandbox" else f"local:{self._selected_wallet_name}"
+        return _sandbox_owner.get() if self._wallet_mode == "sandbox" else f"local:{self._selected_wallet_name}"
 
     def _get_lock(self, network: NetworkId) -> asyncio.Lock:
         lock = self._ws_locks.get(network)
@@ -849,14 +870,11 @@ class SubtensorClient:
     def reset_sandbox(self, seed_portfolio: bool = False) -> None:
         self._wallet_mode = "sandbox"
         if seed_portfolio:
-            self._local_wallet_free = 200.0
-            self._local_wallet_staked = {1: 150.0, 64: 90.0, 18: 60.0}
+            self._save_sandbox(200.0, {1: 150.0, 64: 90.0, 18: 60.0})
         else:
-            self._local_wallet_free = 500.0
-            self._local_wallet_staked = {}
             if self._storage:
-                self._storage.clear_all(wallet_key="sandbox")
-        self._save_sandbox_state()
+                self._storage.clear_all(wallet_key=self.wallet_key)
+            self._save_sandbox(SANDBOX_START_TAO, {})
         if self._storage:
             self._storage.set_state(
                 "active_wallet",
@@ -864,8 +882,8 @@ class SubtensorClient:
             )
 
     def topup_sandbox(self, amount: float = 100.0) -> None:
-        self._local_wallet_free = round(self._local_wallet_free + max(0.0, amount), 4)
-        self._save_sandbox_state()
+        free, staked = self._load_sandbox()
+        self._save_sandbox(free + max(0.0, amount), staked)
 
     async def get_live_free_tao(self, network: NetworkId, ss58_address: str) -> Optional[float]:
         """Read real live free TAO balance directly from Subtensor System::Account (cached 10s)."""
@@ -967,6 +985,8 @@ class SubtensorClient:
                     availableLocalWallets=local_wallets,
                 )
 
+        sandbox_free, sandbox_staked = self._load_sandbox()
+
         # On Finney Mainnet (Dry-Run), keep the sandbox free balance available for dry-run quotes
         # while keeping staked positions separated per network.
         if network == "finney":
@@ -975,7 +995,7 @@ class SubtensorClient:
                 walletName="sandbox",
                 address="5Grw...utQY",
                 fullAddress="5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY",
-                freeTao=round(self._local_wallet_free, 4),
+                freeTao=round(sandbox_free, 4),
                 stakedTao=0.0,
                 custody="Testnet Sandbox",
                 stakedByNetuid={},
@@ -989,10 +1009,10 @@ class SubtensorClient:
             walletName="sandbox",
             address="5Grw...utQY",
             fullAddress="5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY",
-            freeTao=round(self._local_wallet_free, 4),
-            stakedTao=round(sum(self._local_wallet_staked.values()), 4),
+            freeTao=round(sandbox_free, 4),
+            stakedTao=round(sum(sandbox_staked.values()), 4),
             custody="Testnet Sandbox",
-            stakedByNetuid=dict(self._local_wallet_staked),
+            stakedByNetuid=sandbox_staked,
             walletReady=True,
             network=network,
             availableLocalWallets=local_wallets,
@@ -1111,19 +1131,20 @@ class SubtensorClient:
                 self._cache_stakes.pop((network, address), None)
 
         block = await self.get_current_block(network)
-        # Sandbox mode: update local sandbox ledger and return deterministic receipt hash
+        # Sandbox mode: update local sandbox ledger and return deterministic receipt hash.
+        # No awaits between load and save, so two slices can never overwrite each other.
+        free, staked = self._load_sandbox()
         if from_netuid is not None and to_netuid is not None:
-            self._local_wallet_staked[from_netuid] = max(0.0, self._local_wallet_staked.get(from_netuid, 0.0) - amount_tao)
-            self._local_wallet_staked[to_netuid] = self._local_wallet_staked.get(to_netuid, 0.0) + amount_tao
+            staked[from_netuid] = max(0.0, staked.get(from_netuid, 0.0) - amount_tao)
+            staked[to_netuid] = staked.get(to_netuid, 0.0) + amount_tao
         elif direction == "unstake":
-            self._local_wallet_staked[netuid] = max(0.0, self._local_wallet_staked.get(netuid, 0.0) - amount_tao)
-            self._local_wallet_free += amount_tao
+            staked[netuid] = max(0.0, staked.get(netuid, 0.0) - amount_tao)
+            free += amount_tao
         else:
-            spent = min(self._local_wallet_free, amount_tao)
-            self._local_wallet_free = max(0.0, self._local_wallet_free - spent)
-            self._local_wallet_staked[netuid] = self._local_wallet_staked.get(netuid, 0.0) + amount_tao
+            free = max(0.0, free - amount_tao)
+            staked[netuid] = staked.get(netuid, 0.0) + amount_tao
 
-        self._save_sandbox_state()
+        self._save_sandbox(free, staked)
 
         digest = hashlib.blake2b(
             f"{network}:{direction}:{netuid}:{amount_tao}:{block}:{time.time_ns()}".encode(),

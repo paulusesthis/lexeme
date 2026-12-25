@@ -5,7 +5,7 @@ import logging
 from typing import Optional
 
 from .amm import plan_rebalance, price_impact_pct, quote_trade
-from .config import NetworkId, mainnet_enabled
+from .config import NetworkId, mainnet_enabled, public_demo
 from .errors import ChainUnavailable, InvalidOrder, LexemeError, MainnetLocked, SlippageExceeded
 from .models import (
     Job,
@@ -72,14 +72,21 @@ class ExecutionEngine:
 
     async def _loop(self) -> None:
         while self._running:
-            for tick in (self._tick_jobs, self._tick_watchers):
-                try:
-                    await tick()
-                except ChainUnavailable as exc:
-                    log.warning("Holding all orders: %s", exc)
-                except Exception:
-                    log.exception("Unexpected error in the execution loop")
+            await self._tick_all()
             await asyncio.sleep(3.0)
+
+    async def _tick_all(self) -> None:
+        # The hosted demo runs every visitor's sandbox; locally only the selected wallet trades.
+        owners = self.storage.active_wallet_keys() if public_demo() else ["sandbox"]
+        for owner in owners:
+            with self.client.acting_for(owner):
+                for tick in (self._tick_jobs, self._tick_watchers):
+                    try:
+                        await tick()
+                    except ChainUnavailable as exc:
+                        log.warning("Holding all orders: %s", exc)
+                    except Exception:
+                        log.exception("Unexpected error in the execution loop")
 
     async def _tick_jobs(self) -> None:
         wallet_key = self.client.wallet_key

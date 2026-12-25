@@ -47,9 +47,29 @@ export type PoolStatsResponse = {
 
 const API_BASE = ((import.meta.env.VITE_API_URL as string | undefined) ?? '').replace(/\/$/, '')
 
+const VISITOR_KEY = 'lexeme:visitor'
+
+function newVisitorId() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('')
+}
+
+/** A random ID kept in this browser. The hosted demo uses it to give each visitor their own sandbox. */
+const visitorId = (() => {
+  try {
+    const saved = localStorage.getItem(VISITOR_KEY)
+    if (saved) return saved
+    const created = newVisitorId()
+    localStorage.setItem(VISITOR_KEY, created)
+    return created
+  } catch {
+    // Storage is blocked: the sandbox lasts until the page is reloaded.
+    return newVisitorId()
+  }
+})()
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
-    headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
+    headers: { 'Content-Type': 'application/json', 'X-Lexeme-Visitor': visitorId, ...(init?.headers ?? {}) },
     ...init,
   })
   if (!res.ok) {

@@ -4,7 +4,7 @@ import json
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Optional
+from typing import Literal, Optional
 
 from .config import DB_PATH
 from .models import Job, JobSlice, JobStatus, Watcher, WatcherStatus
@@ -104,6 +104,20 @@ class Storage:
                 conn.execute("DELETE FROM job_slices")
                 conn.execute("DELETE FROM jobs")
                 conn.execute("DELETE FROM watchers")
+
+    def active_wallet_keys(self) -> list[str]:
+        """Every wallet with a job to run or a price to watch."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT wallet_key FROM jobs WHERE status = 'running' "
+                "UNION SELECT wallet_key FROM watchers WHERE status = 'watching'"
+            ).fetchall()
+            return [r["wallet_key"] for r in rows]
+
+    def owns(self, table: Literal["jobs", "watchers"], row_id: str, wallet_key: str) -> bool:
+        with self._connect() as conn:
+            row = conn.execute(f"SELECT 1 FROM {table} WHERE id = ? AND wallet_key = ?", (row_id, wallet_key)).fetchone()
+            return row is not None
 
     def get_state(self, key: str) -> Optional[dict]:
         with self._connect() as conn:

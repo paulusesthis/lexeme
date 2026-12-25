@@ -258,7 +258,7 @@ rebalance_job = router.rebalance(targets={1: 50, 64: 50}, max_slippage=0.5)
 | `LEXEME_WALLET_PASSPHRASE` | Unlock the active wallet when `lexeme serve` starts, instead of prompting. |
 | `LEXEME_API_TOKEN` | Use this API token instead of the generated one. |
 | `LEXEME_ALLOWED_ORIGINS`, `LEXEME_ALLOWED_HOSTS` | Extra comma-separated origins and hostnames the API accepts. |
-| `LEXEME_PUBLIC_DEMO=1` | Run a hosted, sandbox-only API with no token, local wallets, or signing. |
+| `LEXEME_PUBLIC_DEMO=1` | Run a hosted, sandbox-only API with no token, local wallets, or signing. Each browser gets its own sandbox. |
 
 ---
 
