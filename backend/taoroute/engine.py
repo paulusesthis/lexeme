@@ -67,7 +67,7 @@ def is_local(wallet_key: str) -> bool:
 def require_pool(pools: dict[int, SubnetPool], netuid: int) -> SubnetPool:
     pool = pools.get(netuid)
     if pool is None:
-        raise InvalidOrder(f"SN{netuid} has no live pool on this network.")
+        raise InvalidOrder(f"SN{netuid} is not open for trading on this network.")
     return pool
 
 
@@ -188,7 +188,9 @@ class ExecutionEngine:
             direction = "unstake" if "unstake" in job.action.lower() else "stake"
             sale = None
 
-        pools = await self.client.get_live_pools(job.network, max_age=SLICE_QUOTE_MAX_AGE)
+        pools = await self.client.get_live_pools(
+            job.network, max_age=SLICE_QUOTE_MAX_AGE, only={netuid} | ({int(from_nid)} if from_nid is not None else set())
+        )
         pool = require_pool(pools, netuid)
         source = require_pool(pools, int(from_nid)) if from_nid is not None else pool
 

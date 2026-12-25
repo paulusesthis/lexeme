@@ -131,7 +131,7 @@ const panels: Record<
   { title: string; link: string; Preview: React.ComponentType<{ onNavigate?: Navigate }> }
 > = {
     '/app/pools': { title: 'What staking 50 TAO costs', link: 'All pools', Preview: PoolsPreview },
-    '/app/twap': { title: 'Stake 50 TAO into SN1 Apex', link: 'Open router', Preview: TwapPreview },
+    '/app/twap': { title: 'Stake 50 TAO into SN1', link: 'Open router', Preview: TwapPreview },
     '/app/limits': { title: 'Active price watchers', link: 'All watchers', Preview: LimitsPreview },
     '/app/rebalancer': { title: 'Splitting this stake equally', link: 'Open rebalancer', Preview: RebalancerPreview },
     '/app/jobs': { title: 'Recent jobs', link: 'All jobs', Preview: JobsPreview },

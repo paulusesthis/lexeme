@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 
 from .config import TAO_SUPPLY, NetworkId, allowed_hosts, allowed_origins, api_token, public_demo
@@ -100,6 +101,9 @@ async def guard(request: Request, call_next):
 async def lexeme_error(_request: Request, exc: LexemeError):
     return JSONResponse({"detail": str(exc)}, status_code=exc.status_code)
 
+
+# With every subnet listed, the pool list is large but compresses well.
+app.add_middleware(GZipMiddleware, minimum_size=1000)
 
 # Added last so it wraps the guard and answers preflight requests itself.
 app.add_middleware(

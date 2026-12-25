@@ -34,8 +34,8 @@ class FakeChain(SubtensorClient):
         self._connected[network] = self.online
         return self.block
 
-    async def _fetch_live_pools_rpc(self, network):
-        return list(self.pools) if self.online else []
+    async def _fetch_live_pools_rpc(self, network, only=None):
+        return [p for p in self.pools if only is None or p.netuid in only] if self.online else []
 
     async def get_pools(self, network="finney", max_age=15.0):
         self._cache_pools.clear()

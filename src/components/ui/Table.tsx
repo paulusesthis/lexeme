@@ -2,10 +2,10 @@ import React from 'react'
 
 import { cn } from '../../lib/cn'
 
-/** Scrolls sideways when narrow. `flush` lines the outer columns up with the page, for tables outside a Card. */
+/** Scrolls sideways when narrow, never up and down: rows easing in would otherwise flash a scrollbar. `flush` lines the outer columns up with the page, for tables outside a Card. */
 export function Table({ flush, className, ...rest }: React.TableHTMLAttributes<HTMLTableElement> & { flush?: boolean }) {
   return (
-    <div className="w-full overflow-x-auto">
+    <div className="w-full overflow-x-auto overflow-y-hidden">
       <table className={cn(
           'w-full border-collapse text-left text-sm',
           flush && '[&_:is(td,th):first-child]:pl-0 [&_:is(td,th):last-child]:pr-0',

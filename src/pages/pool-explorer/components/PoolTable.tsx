@@ -6,7 +6,7 @@ import { SavePill } from '../../../components/ui/Pill'
 import { SubnetName } from '../../../components/ui/SubnetName'
 import { Table, Td, Th, Tr } from '../../../components/ui/Table'
 import { cn } from '../../../lib/cn'
-import { changeTone, formatChange, formatNumber, formatPct, formatPrice } from '../../../lib/format'
+import { changeTone, formatChange, formatNumber, formatPct, formatPrice, subnetLabel } from '../../../lib/format'
 import { hasSaving, type TradeQuote } from '../../../lib/trade'
 import type { Subnet } from '../../../data/mockData'
 
@@ -16,12 +16,16 @@ type Props = {
   pools: Pool[]
   amountTao: number
   onTrade: (netuid: number) => void
+  /** Show this many rows. Sorting still considers them all. */
+  limit?: number
+  /** Rows from this one on have just been revealed, so they ease in. */
+  enterFrom?: number
   /** Line up with the page edge, for use outside a Card. */
   flush?: boolean
 }
 
 /** What one trade size costs in each pool, sent at once and in slices. Red only where slicing would help. */
-export function PoolTable({ pools, amountTao, onTrade, flush }: Props) {
+export function PoolTable({ pools, amountTao, onTrade, limit, enterFrom, flush }: Props) {
   const [sort, setSort] = useState<{ key: SortKey; descending: boolean } | null>(null)
   const sorted = [...pools].sort((a, b) => {
     if (!sort) return bestSavingFirst(a, b)
@@ -54,31 +58,39 @@ export function PoolTable({ pools, amountTao, onTrade, flush }: Props) {
   }
 
   return (
-    <Table flush={flush}>
+    // Fixed columns, so rows never shift sideways when a longer name appears further down.
+    <Table flush={flush} className="table-fixed">
       <thead>
         <tr>
           <Th>Subnet</Th>
-          {header('price', 'Alpha price', 'max-sm:hidden')}
-          {header('change', '24h', 'max-lg:hidden')}
-          {header('liquidity', 'Liquidity', 'max-md:hidden')}
-          {header('apy', 'Net APY')}
-          {header('atOnce', 'Slippage at once', flush ? 'max-sm:pr-0' : undefined)}
-          {header('sliced', 'In slices', cn('max-sm:hidden', flush && 'max-md:pr-0'))}
-          <Th className="max-md:hidden">
+          {header('price', 'Alpha price', 'max-sm:hidden sm:w-[18%] md:w-[13%] lg:w-[12%]')}
+          {header('change', '24h', 'max-lg:hidden lg:w-[8%]')}
+          {header('liquidity', 'Liquidity', 'max-md:hidden md:w-[11%] lg:w-[10%]')}
+          {header('apy', 'Net APY', 'w-[24%] sm:w-[14%] md:w-[12%] lg:w-[10%]')}
+          {header('atOnce', 'Slippage at once', cn('w-[35%] sm:w-[20%] md:w-[15%] lg:w-[14%]', flush && 'max-sm:pr-0'))}
+          {header('sliced', 'In slices', cn('max-sm:hidden sm:w-[14%] md:w-[10%] lg:w-[9%]', flush && 'max-md:pr-0'))}
+          <Th className="max-md:hidden md:w-24">
             <span className="sr-only">Action</span>
           </Th>
         </tr>
       </thead>
       <tbody>
-        {sorted.map(({ subnet, quote }) => {
+        {sorted.slice(0, limit).map(({ subnet, quote }, i) => {
+          const entering = enterFrom !== undefined && i >= enterFrom
           const atOnce = lost(quote.instantPct, amountTao)
           const sliced = lost(quote.twapPct, amountTao)
           const atOnceTone = hasSaving(quote.savedPct) ? 'text-negative' : 'text-ink'
           return (
-            <Tr key={subnet.netuid} onClick={() => onTrade(subnet.netuid)}>
+            <Tr
+              key={subnet.netuid}
+              onClick={() => onTrade(subnet.netuid)}
+              className={entering ? 'lx-row-in' : undefined}
+              // Only the first screenful is staggered. Nobody waits on rows they cannot see.
+              style={entering ? ({ '--i': Math.min(i - enterFrom, 14) } as React.CSSProperties) : undefined}
+            >
               <Td className="h-14 text-[15px]">
-                <span className="flex items-center gap-3 max-sm:flex-col max-sm:items-start max-sm:gap-1.5 max-sm:py-3">
-                  <SubnetName netuid={subnet.netuid} />
+                <span className="flex min-w-0 items-center gap-3 max-sm:flex-col max-sm:items-start max-sm:gap-1.5 max-sm:py-3">
+                  <SubnetName netuid={subnet.netuid} className="min-w-0 max-w-full" />
                   <SavePill pct={quote.savedPct} />
                 </span>
               </Td>
@@ -104,7 +116,7 @@ export function PoolTable({ pools, amountTao, onTrade, flush }: Props) {
               <Td className="w-24 text-right max-md:hidden">
                 <Button
                   size="sm"
-                  aria-label={`Trade ${subnet.name}`}
+                  aria-label={`Trade ${subnetLabel(subnet)}`}
                   onClick={(event) => {
                     event.stopPropagation()
                     onTrade(subnet.netuid)
@@ -121,17 +133,20 @@ export function PoolTable({ pools, amountTao, onTrade, flush }: Props) {
   )
 }
 
+/** A pool should hold this many times the order to be worth recommending. */
+const COMFORTABLE_DEPTH = 10
+
 /**
- * Default order: the pools where slicing saves the most, then the rest from deepest to shallowest.
- * A pool holding less than the order comes after the other savings. Its percentage is huge,
- * but nobody should put that trade there.
+ * Default order: the biggest savings among pools deep enough for the order, then smaller pools,
+ * then those with nothing to save. The smallest pools save the most, but putting a large order
+ * in one is the riskiest thing to suggest, so within the last two groups deeper pools go first.
  */
 export function bestSavingFirst(a: Pool, b: Pool) {
   const rank = ({ subnet, quote }: Pool) =>
-    !hasSaving(quote.savedPct) ? 2 : quote.sliceTao * quote.slices > subnet.liquidityTao ? 1 : 0
+    !hasSaving(quote.savedPct) ? 2 : subnet.liquidityTao < COMFORTABLE_DEPTH * quote.sliceTao * quote.slices ? 1 : 0
   return (
     rank(a) - rank(b) ||
-    (rank(a) === 2 ? b.subnet.liquidityTao - a.subnet.liquidityTao : b.quote.savedPct - a.quote.savedPct)
+    (rank(a) === 0 ? b.quote.savedPct - a.quote.savedPct : b.subnet.liquidityTao - a.subnet.liquidityTao)
   )
 }
 

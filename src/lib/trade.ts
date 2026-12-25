@@ -42,10 +42,11 @@ export function quoteTrade(
   amountTao: number,
   { maxSlippagePct = 0.5, slices }: { maxSlippagePct?: number; slices?: number } = {}
 ): TradeQuote {
-  const amount = Number.isFinite(amountTao) ? Math.max(0, amountTao) : 0
+  // With no pool to trade in, there is nothing to quote.
+  const amount = Number.isFinite(amountTao) && liquidityTao > 0 ? Math.max(0, amountTao) : 0
   const cap = Math.max(0.01, maxSlippagePct) / 100 / (1 + CARRY)
   const largestSlice = (liquidityTao * cap) / (1 - cap)
-  const count = Math.max(1, slices ?? Math.max(MIN_SLICES, Math.ceil(amount / largestSlice)))
+  const count = amount === 0 ? 1 : Math.max(1, slices ?? Math.max(MIN_SLICES, Math.ceil(amount / largestSlice)))
   const sliceTao = amount / count
 
   const instantPct = priceImpactPct(liquidityTao, amount)

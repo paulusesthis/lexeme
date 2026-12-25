@@ -1,13 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react'
 
+import { SubnetPicker } from '../../../components/trade/SubnetPicker'
 import { Button } from '../../../components/ui/Button'
 import { Card } from '../../../components/ui/Card'
-import { Field, Input, Select } from '../../../components/ui/Field'
+import { Field, Input } from '../../../components/ui/Field'
 import { Segmented } from '../../../components/ui/Segmented'
 import { useTaoRoute } from '../../../context/TaoRouteContext'
 import { cn } from '../../../lib/cn'
 import { balanceError, formatBalance, roundDown, sliceError, stakeable, stakeableInSlices } from '../../../lib/balance'
-import { changeTone, formatChange, formatPrice, formatSigned, formatTao } from '../../../lib/format'
+import { changeTone, formatChange, formatPrice, formatSigned, formatTao, subnetLabel } from '../../../lib/format'
 import { quoteTrade } from '../../../lib/trade'
 import { exampleTrade, startingAmount, type NetworkId, type Watcher, type WatcherExecutionMode, type WatcherKind } from '../../../data/mockData'
 import type { TradeDraft } from '../../../types/routes'
@@ -51,6 +52,7 @@ export function CreateWatcher({ initialKind, trade, network, onCreate }: Props) 
   const [slippage, setSlippage] = useState(String(exampleTrade.maxSlippagePct))
   const [executionMode, setExecutionMode] = useState<WatcherExecutionMode>('twap')
   const [confirmation, setConfirmation] = useState('')
+  const [creating, setCreating] = useState(false)
 
   const subnet = getSubnet(netuid)
   const spot = subnet.alphaPrice
@@ -114,11 +116,13 @@ export function CreateWatcher({ initialKind, trade, network, onCreate }: Props) 
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault()
-    if (invalid) return
+    if (invalid || creating) return
+    setCreating(true)
     const created = await onCreate({ kind, netuid, targetPrice, amountTao, maxSlippagePct, executionMode })
+    setCreating(false)
     if (!created) return
     setConfirmation(
-      `Watching SN${netuid} ${subnet.name}.${network === 'finney' ? ' Mainnet is dry run only, so nothing will be sent.' : ''}`
+      `Watching ${subnetLabel(subnet)}.${network === 'finney' ? ' Mainnet is dry run only, so nothing will be sent.' : ''}`
     )
   }
 
@@ -139,7 +143,7 @@ export function CreateWatcher({ initialKind, trade, network, onCreate }: Props) 
   }
 
   return (
-    <Card className="lg:sticky lg:top-20">
+    <Card className="overflow-visible lg:sticky lg:top-20">
       <form onSubmit={(event) => void submit(event)} onChange={() => setConfirmation('')}>
         <div className="flex flex-col gap-5 p-4 sm:p-5">
           <Segmented
@@ -163,11 +167,12 @@ export function CreateWatcher({ initialKind, trade, network, onCreate }: Props) 
               </span>
             }
           >
-            <Select
+            <SubnetPicker
               id="watcher-subnet"
               value={netuid}
-              onChange={(event) => {
-                const next = Number(event.target.value)
+              staked={side === 'unstake' ? wallet.stakedByNetuid : undefined}
+              onChange={(next) => {
+                setConfirmation('')
                 // Keep the same distance from spot on the new subnet.
                 const pct = targetPrice > 0 ? movePct : watcherKinds[kind].defaultPct
                 setNetuid(next)
@@ -177,13 +182,7 @@ export function CreateWatcher({ initialKind, trade, network, onCreate }: Props) 
                   setAmount(String(suggested(side, next)))
                 }
               }}
-            >
-              {subnets.map((option) => (
-                <option key={option.netuid} value={option.netuid}>
-                  SN{option.netuid} {option.name}
-                </option>
-              ))}
-            </Select>
+            />
           </Field>
 
           <Field
@@ -315,7 +314,7 @@ export function CreateWatcher({ initialKind, trade, network, onCreate }: Props) 
               </>
             )}
           </p>
-          <Button type="submit" variant="primary" disabled={invalid} className="h-10 w-full">
+          <Button type="submit" variant="primary" busy={creating && 'Creating'} disabled={invalid} className="h-10 w-full">
             Create watcher
           </Button>
         </div>

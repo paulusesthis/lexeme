@@ -7,9 +7,9 @@ import logging
 import math
 import struct
 import time
-from contextlib import contextmanager
+from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
-from typing import Any, Callable, Iterator, Literal, NamedTuple, Optional
+from typing import Any, AsyncIterator, Awaitable, Callable, Iterator, Literal, NamedTuple, Optional
 
 import websockets
 
@@ -40,10 +40,15 @@ log = logging.getLogger("lexeme")
 
 RAO = 1_000_000_000
 BLOCKS_PER_DAY = 86400 // BLOCK_SECONDS
-MARKET_STATS_TTL = 600.0
+MARKET_STATS_TTL = 1800.0
 MARKET_STATS_RETRY = 30.0
 MARKET_STATS_MAX_AGE = 7200.0
 MAX_SHOWN_APY = 10_000.0
+SUBNETS_TTL = 600.0
+MIN_POOL_TAO = 1
+MAX_REPLY_BYTES = 16 * 1024 * 1024
+KEYS_PER_READ = 5000
+MAX_NAME_LENGTH = 32
 SANDBOX_START_TAO = 500.0
 
 # Whose sandbox the current request or daemon tick is for. Only set on the hosted demo.
@@ -52,48 +57,18 @@ MAINNET_LOCKED_MESSAGE = (
     "Finney Mainnet is dry-run only. Set LEXEME_ALLOW_MAINNET=1 to allow live mainnet orders."
 )
 
-# Well-known Bittensor subnet names (used to label live on-chain netuids)
-SUBNET_NAMES: dict[int, str] = {
-    1: "Apex",
-    2: "Omron",
-    3: "Templar",
-    4: "Targon",
-    5: "OpenKaito",
-    6: "Infinite Games",
-    7: "SubVortex",
-    8: "PTN",
-    9: "Pretraining",
-    11: "Dippy",
-    13: "Dataverse",
-    18: "Zeus",
-    19: "Vision",
-    21: "Omega Any-to-Any",
-    24: "Omega Labs",
-    27: "Compute",
-    30: "Bettensor",
-    34: "BitMind",
-    37: "Finetuning",
-    44: "Score",
-    51: "Lium",
-    56: "Gradients",
-    62: "Ridges",
-    64: "Chutes",
-}
-
-TRACKED_NETUIDS = [1, 8, 18, 19, 64, 3, 4, 51, 56, 62, 9, 13, 27, 34, 44]
-
 # Sample prices shown while the RPC is unreachable. Always marked source="fallback"; nothing may trade on them.
 FALLBACK_POOLS: list[dict[str, Any]] = [
-    {"netuid": 1, "name": "Apex", "alphaPrice": 0.0187, "liquidityTao": 1146.0},
-    {"netuid": 8, "name": "PTN", "alphaPrice": 0.0412, "liquidityTao": 1480.0},
-    {"netuid": 18, "name": "Zeus", "alphaPrice": 0.0093, "liquidityTao": 612.0},
-    {"netuid": 19, "name": "Vision", "alphaPrice": 0.0148, "liquidityTao": 985.0},
-    {"netuid": 64, "name": "Chutes", "alphaPrice": 0.1124, "liquidityTao": 2940.0},
-    {"netuid": 3, "name": "Templar", "alphaPrice": 0.0296, "liquidityTao": 874.0},
-    {"netuid": 4, "name": "Targon", "alphaPrice": 0.0684, "liquidityTao": 1920.0},
-    {"netuid": 51, "name": "Lium", "alphaPrice": 0.0531, "liquidityTao": 1735.0},
-    {"netuid": 56, "name": "Gradients", "alphaPrice": 0.0327, "liquidityTao": 1310.0},
-    {"netuid": 62, "name": "Ridges", "alphaPrice": 0.0458, "liquidityTao": 1065.0},
+    {"netuid": 1, "alphaPrice": 0.0187, "liquidityTao": 1146.0},
+    {"netuid": 8, "alphaPrice": 0.0412, "liquidityTao": 1480.0},
+    {"netuid": 18, "alphaPrice": 0.0093, "liquidityTao": 612.0},
+    {"netuid": 19, "alphaPrice": 0.0148, "liquidityTao": 985.0},
+    {"netuid": 64, "alphaPrice": 0.1124, "liquidityTao": 2940.0},
+    {"netuid": 3, "alphaPrice": 0.0296, "liquidityTao": 874.0},
+    {"netuid": 4, "alphaPrice": 0.0684, "liquidityTao": 1920.0},
+    {"netuid": 51, "alphaPrice": 0.0531, "liquidityTao": 1735.0},
+    {"netuid": 56, "alphaPrice": 0.0327, "liquidityTao": 1310.0},
+    {"netuid": 62, "alphaPrice": 0.0458, "liquidityTao": 1065.0},
 ]
 
 # ---------- Pure-Python Substrate Twox128 + Blake2b128Concat ----------
@@ -187,6 +162,44 @@ def storage_key_u16_blake2_concat(pallet: str, item: str, netuid: int) -> str:
     h = hashlib.blake2b(key_bytes, digest_size=16).digest()
     full = twox128(pallet) + twox128(item) + h + key_bytes
     return "0x" + full.hex()
+
+
+def storage_prefix(item: str) -> str:
+    return "0x" + (twox128("SubtensorModule") + twox128(item)).hex()
+
+
+def reserve_keys(netuid: int) -> tuple[str, str]:
+    return (
+        storage_key_u16_identity("SubtensorModule", "SubnetTAO", netuid),
+        storage_key_u16_identity("SubtensorModule", "SubnetAlphaIn", netuid),
+    )
+
+
+def netuid_from_hex(two_bytes: str) -> int:
+    return int.from_bytes(bytes.fromhex(two_bytes), "little")
+
+
+async def paged_keys(call: Callable[[str, list[Any]], Awaitable[Any]], prefix: str) -> list[str]:
+    """Every key under a prefix. Nodes return at most 1000 at a time."""
+    keys: list[str] = []
+    while True:
+        page = await call("state_getKeysPaged", [prefix, 1000, keys[-1] if keys else None])
+        keys += page
+        if len(page) < 1000:
+            return keys
+
+
+def decode_subnet_name(hex_str: Optional[str]) -> str:
+    """
+    The first field of SubnetIdentityV3. Owners can write anything here, so drop control and
+    invisible characters, which could disguise a name, and keep it to a sensible length.
+    """
+    if not hex_str:
+        return ""
+    raw = bytes.fromhex(hex_str[2:])
+    length, pos = _read_compact(raw, 0)
+    text = raw[pos : pos + length].decode("utf-8", "replace")
+    return " ".join("".join(c if c.isprintable() else " " for c in text).split())[:MAX_NAME_LENGTH].strip()
 
 
 def decode_u64_le(hex_str: Optional[str]) -> Optional[int]:
@@ -480,6 +493,7 @@ class SubtensorClient:
     def __init__(self, storage: Optional[Any] = None) -> None:
         self._unlocked: dict[str, str] = {}  # Mnemonics by wallet name. Memory only, never saved.
         self._cache_stakes: dict[tuple[NetworkId, str], tuple[float, list[StakePosition]]] = {}
+        self._cache_subnets: dict[NetworkId, tuple[float, dict[int, str]]] = {}
         self._cache_stats: dict[NetworkId, tuple[float, dict[int, dict[str, float]]]] = {}
         self._stats_parts: dict[tuple[NetworkId, str], tuple[float, dict[int, dict[str, float]]]] = {}
         self._stats_tasks: dict[NetworkId, asyncio.Task[None]] = {}
@@ -597,7 +611,7 @@ class SubtensorClient:
                 close_timeout=2.0,
                 ping_interval=20,
                 ping_timeout=20,
-                max_size=4 * 1024 * 1024,
+                max_size=MAX_REPLY_BYTES,
             )
             self._ws[network] = ws
             self._ws_retry_after[network] = 0.0
@@ -682,8 +696,19 @@ class SubtensorClient:
             mode="Live" if network == "testnet" else "Dry-Run",
         )
 
-    async def get_live_pools(self, network: NetworkId, max_age: float = 15.0) -> dict[int, SubnetPool]:
-        """Pools by netuid, read from the chain. Anything that trades must use this, not get_pools."""
+    async def get_live_pools(
+        self, network: NetworkId, max_age: float = 15.0, only: Optional[set[int]] = None
+    ) -> dict[int, SubnetPool]:
+        """
+        Pools by netuid, read from the chain. Anything that trades must use this, not get_pools.
+        `only` names the pools needed, so a slice can re-check its price without reading them all.
+        """
+        cached = self._cache_pools.get(network)
+        if only is not None and not (cached and time.time() - cached[0] < max_age):
+            fresh = await self._fetch_live_pools_rpc(network, only)
+            if fresh:
+                self._connected[network] = True
+                return {p.netuid: p for p in fresh}
         pools = await self.get_pools(network, max_age=max_age)
         if any(p.source != "live" for p in pools):
             raise ChainUnavailable("Live pool prices are unavailable, so nothing can be traded right now.")
@@ -705,7 +730,6 @@ class SubtensorClient:
         fallback = [
             SubnetPool(
                 netuid=p["netuid"],
-                name=p["name"],
                 alphaPrice=p["alphaPrice"],
                 liquidityTao=p["liquidityTao"],
                 alphaReserve=round(p["liquidityTao"] / max(p["alphaPrice"], 1e-6), 2),
@@ -745,12 +769,17 @@ class SubtensorClient:
         self._stats_tasks[network] = asyncio.create_task(self.refresh_market_stats(network))
 
     async def refresh_market_stats(self, network: NetworkId) -> None:
-        yields, prices = await asyncio.gather(
-            self._fetch_yields(network), self._fetch_prices_24h_ago(network), return_exceptions=True
-        )
+        # After a partial failure only the missing half is read again, not the megabytes behind the other.
+        sources = {"yields": self._fetch_yields, "prices": self._fetch_prices_24h_ago}
+        due = [
+            name
+            for name in sources
+            if time.time() - self._stats_parts.get((network, name), (0.0, {}))[0] >= MARKET_STATS_TTL - MARKET_STATS_RETRY
+        ]
+        parts = await asyncio.gather(*(sources[name](network) for name in due), return_exceptions=True)
         now = time.time()
         failed = False
-        for name, part in (("yields", yields), ("prices", prices)):
+        for name, part in zip(due, parts):
             if isinstance(part, BaseException):
                 log.warning("Market stats unavailable on %s: %s", network, part)
                 failed = True
@@ -766,44 +795,53 @@ class SubtensorClient:
         # After a failure, count this result as nearly expired so the next try comes soon.
         self._cache_stats[network] = (now - MARKET_STATS_TTL + MARKET_STATS_RETRY if failed else now, stats)
 
+    @asynccontextmanager
+    async def _side_connection(self, url: str) -> AsyncIterator[Callable[[str, list[Any]], Awaitable[Any]]]:
+        """A connection of its own for slow bulk reads, so they never hold up prices or trades."""
+        async with websockets.connect(url, open_timeout=10, close_timeout=2, max_size=MAX_REPLY_BYTES) as ws:
+
+            async def call(method: str, params: list[Any]) -> Any:
+                await ws.send(json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}))
+                reply = json.loads(await asyncio.wait_for(ws.recv(), timeout=30))
+                if "error" in reply:
+                    raise RuntimeError(reply["error"])
+                return reply["result"]
+
+            yield call
+
     async def _fetch_yields(self, network: NetworkId) -> dict[int, dict[str, float]]:
         """
         Stake-weighted yield across each subnet's validators, from the dividends the chain
         paid in its latest epoch, compounded over a year. Measured in Alpha, not TAO.
         """
-        module = twox128("SubtensorModule")
-        prefixes = [storage_key_u16_identity("SubtensorModule", "AlphaDividendsPerSubnet", n) for n in TRACKED_NETUIDS]
-        key_lists = await self._rpc_batch(network, [("state_getKeysPaged", [p, 512, None]) for p in prefixes])
+        subnets = await self._tradable_subnets(network)
+        stake_prefix, take_prefix = storage_prefix("TotalHotkeyAlpha"), storage_prefix("Delegates")
+        async with self._side_connection(ENDPOINTS[network]) as call:
+            # Keys are prefix + netuid (2 bytes) + hashed hotkey (48 bytes).
+            rows: list[tuple[int, str, str, str]] = []
+            for key in await paged_keys(call, storage_prefix("AlphaDividendsPerSubnet")):
+                netuid, hashed_hotkey = netuid_from_hex(key[66:70]), key[70:]
+                if netuid in subnets:
+                    rows.append((netuid, key, stake_prefix + hashed_hotkey + key[66:70], take_prefix + hashed_hotkey))
+            tempo_keys = {n: storage_key_u16_identity("SubtensorModule", "Tempo", n) for n in {row[0] for row in rows}}
+            wanted = list({*(k for row in rows for k in row[1:]), *tempo_keys.values()})
+            values: dict[str, Optional[str]] = {}
+            for i in range(0, len(wanted), KEYS_PER_READ):
+                values.update((await call("state_queryStorageAt", [wanted[i : i + KEYS_PER_READ]]))[0]["changes"])
 
-        calls: list[tuple[str, list[Any]]] = []
-        layout: list[tuple[int, str, list[tuple[str, str, str]]]] = []
-        for netuid, keys in zip(TRACKED_NETUIDS, key_lists):
-            tempo_key = storage_key_u16_identity("SubtensorModule", "Tempo", netuid)
-            rows = []
-            for dividend_key in keys or []:
-                hotkey = bytes.fromhex(dividend_key[-64:])
-                hashed = hashlib.blake2b(hotkey, digest_size=16).digest() + hotkey
-                stake_key = "0x" + (module + twox128("TotalHotkeyAlpha") + hashed + struct.pack("<H", netuid)).hex()
-                take_key = "0x" + (module + twox128("Delegates") + hashed).hex()
-                rows.append((dividend_key, stake_key, take_key))
-            if rows:
-                layout.append((netuid, tempo_key, rows))
-                calls.append(("state_queryStorageAt", [[tempo_key, *(k for row in rows for k in row)]]))
-        if not calls:
-            return {}
+        totals: dict[int, list[float]] = {}
+        for netuid, dividend_key, stake_key, take_key in rows:
+            take_raw = decode_uint_le(values.get(take_key))
+            take = DEFAULT_VALIDATOR_TAKE if take_raw is None else take_raw / 65535
+            dividend = decode_uint_le(values.get(dividend_key)) or 0  # Already net of take
+            total = totals.setdefault(netuid, [0.0, 0.0, 0.0])
+            total[0] += dividend
+            total[1] += dividend / (1.0 - take) if take < 1.0 else 0.0
+            total[2] += decode_uint_le(values.get(stake_key)) or 0
 
         yields: dict[int, dict[str, float]] = {}
-        for (netuid, tempo_key, rows), result in zip(layout, await self._rpc_batch(network, calls)):
-            values = dict(result[0]["changes"])
-            tempo = decode_uint_le(values.get(tempo_key))
-            net = gross = stake = 0.0
-            for dividend_key, stake_key, take_key in rows:
-                take_raw = decode_uint_le(values.get(take_key))
-                take = DEFAULT_VALIDATOR_TAKE if take_raw is None else take_raw / 65535
-                dividend = decode_uint_le(values.get(dividend_key)) or 0  # Already net of take
-                net += dividend
-                gross += dividend / (1.0 - take) if take < 1.0 else 0.0
-                stake += decode_uint_le(values.get(stake_key)) or 0
+        for netuid, (net, gross, stake) in totals.items():
+            tempo = decode_uint_le(values.get(tempo_keys[netuid]))
             if not tempo or stake <= 0 or net <= 0:
                 continue
             epochs = BLOCKS_PER_DAY * 365 / (tempo + 1)
@@ -813,21 +851,11 @@ class SubtensorClient:
         return yields
 
     async def _fetch_prices_24h_ago(self, network: NetworkId) -> dict[int, dict[str, float]]:
+        subnets = await self._tradable_subnets(network)
         block = await self.get_live_block(network) - BLOCKS_PER_DAY
-        async with websockets.connect(HISTORY_ENDPOINTS[network], open_timeout=10, close_timeout=2) as ws:
-
-            async def call(method: str, params: list[Any]) -> Any:
-                await ws.send(json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}))
-                reply = json.loads(await asyncio.wait_for(ws.recv(), timeout=15))
-                if "error" in reply:
-                    raise RuntimeError(reply["error"])
-                return reply["result"]
-
+        keys = {n: reserve_keys(n) for n in subnets}
+        async with self._side_connection(HISTORY_ENDPOINTS[network]) as call:
             block_hash = await call("chain_getBlockHash", [block])
-            keys = {
-                n: tuple(storage_key_u16_identity("SubtensorModule", item, n) for item in ("SubnetTAO", "SubnetAlphaIn"))
-                for n in TRACKED_NETUIDS
-            }
             result = await call("state_queryStorageAt", [[k for pair in keys.values() for k in pair], block_hash])
         values = dict(result[0]["changes"])
         prices = {}
@@ -837,66 +865,82 @@ class SubtensorClient:
                 prices[netuid] = {"price24hAgo": tao / alpha}
         return prices
 
-    async def _fetch_live_pools_rpc(self, network: NetworkId) -> list[SubnetPool]:
-        """Query SubtensorModule::SubnetTAO and SubnetAlphaIn directly from Subtensor WebSocket."""
-        try:
-            # Probe both Identity and Blake2_128Concat for netuid 1 first, then batch all tracked netuids
-            calls: list[tuple[str, list[Any]]] = [("chain_getHeader", [])]
-            for nid in TRACKED_NETUIDS:
-                calls.append(("state_getStorage", [storage_key_u16_identity("SubtensorModule", "SubnetTAO", nid)]))
-                calls.append(("state_getStorage", [storage_key_u16_identity("SubtensorModule", "SubnetAlphaIn", nid)]))
+    # ---------- Subnets and pools ----------
 
-            results = await self._rpc_batch(network, calls, timeout=8.0)
-            header = results[0]
+    async def _tradable_subnets(self, network: NetworkId) -> dict[int, str]:
+        """
+        Every subnet open for staking, with the name its owner set on-chain ('' if none).
+        Names and membership change rarely, so this is read far less often than prices.
+        """
+        cached = self._cache_subnets.get(network)
+        if cached and time.time() - cached[0] < SUBNETS_TTL:
+            return cached[1]
+
+        async def call(method: str, params: list[Any]) -> Any:
+            return (await self._rpc_batch(network, [(method, params)]))[0]
+
+        try:
+            netuids = [netuid_from_hex(k[-4:]) for k in await paged_keys(call, storage_prefix("SubtokenEnabled"))]
+            keys = {
+                n: (
+                    storage_key_u16_identity("SubtensorModule", "SubtokenEnabled", n),
+                    storage_key_u16_identity("SubtensorModule", "SubnetMechanism", n),
+                    storage_key_u16_blake2_concat("SubtensorModule", "SubnetIdentitiesV3", n),
+                )
+                for n in netuids
+            }
+            result = await call("state_queryStorageAt", [[k for group in keys.values() for k in group]])
+            values = dict(result[0]["changes"])
+            subnets = {
+                n: decode_subnet_name(values.get(identity))
+                for n, (enabled, mechanism, identity) in sorted(keys.items())
+                # Mechanism 1 is a subnet with its own Alpha pool. Root and stable subnets have none.
+                if n != 0 and decode_uint_le(values.get(enabled)) and decode_uint_le(values.get(mechanism)) == 1
+            }
+        except Exception:
+            if cached:
+                return cached[1]  # An old list beats none; reserves are still read fresh.
+            raise
+        self._cache_subnets[network] = (time.time(), subnets)
+        return subnets
+
+    async def _fetch_live_pools_rpc(self, network: NetworkId, only: Optional[set[int]] = None) -> list[SubnetPool]:
+        """Current reserves of every tradable subnet, or just those in `only`."""
+        try:
+            subnets = await self._tradable_subnets(network)
+            keys = {n: reserve_keys(n) for n in subnets if only is None or n in only}
+            header, result = await self._rpc_batch(
+                network,
+                [
+                    ("chain_getHeader", []),
+                    ("state_queryStorageAt", [[k for pair in keys.values() for k in pair]]),
+                ],
+            )
             if header and "number" in header:
                 self._cache_block[network] = (time.time(), int(header["number"], 16))
-
-            raw_entries = results[1:]
-            # If Identity returned all None, try Blake2_128Concat
-            if all(r is None for r in raw_entries):
-                calls_b2: list[tuple[str, list[Any]]] = []
-                for nid in TRACKED_NETUIDS:
-                    calls_b2.append(("state_getStorage", [storage_key_u16_blake2_concat("SubtensorModule", "SubnetTAO", nid)]))
-                    calls_b2.append(("state_getStorage", [storage_key_u16_blake2_concat("SubtensorModule", "SubnetAlphaIn", nid)]))
-                raw_entries = await self._rpc_batch(network, calls_b2, timeout=8.0)
-
-            parsed_pools: list[SubnetPool] = []
-            total_tao_liq = 0.0
-            raw_rows: list[tuple[int, float, float]] = []
-
-            for idx, nid in enumerate(TRACKED_NETUIDS):
-                tao_rao = decode_u64_le(raw_entries[idx * 2])
-                alpha_rao = decode_u64_le(raw_entries[idx * 2 + 1])
-                if tao_rao is None or alpha_rao is None or tao_rao <= 0 or alpha_rao <= 0:
-                    continue
-                tao_in = tao_rao / 1e9
-                alpha_in = alpha_rao / 1e9
-                if tao_in < 1.0:
-                    continue
-                total_tao_liq += tao_in
-                raw_rows.append((nid, tao_in, alpha_in))
-
-            if not raw_rows:
-                return []
-
-            for nid, tao_in, alpha_in in raw_rows:
-                price = tao_in / alpha_in
-                share = (tao_in / total_tao_liq) * 100.0 if total_tao_liq > 0 else 0.0
-                parsed_pools.append(
-                    SubnetPool(
-                        netuid=nid,
-                        name=SUBNET_NAMES.get(nid, f"Subnet {nid}"),
-                        alphaPrice=round(price, 9),
-                        liquidityTao=round(tao_in, 2),
-                        alphaReserve=round(alpha_in, 2),
-                        emissionPct=round(share, 2),
-                        source="live",
-                    )
-                )
-
-            return parsed_pools
-        except Exception:
+            values = dict(result[0]["changes"])
+        except Exception as exc:
+            log.warning("Could not read pools on %s: %s", network, exc)
             return []
+
+        reserves = {}
+        for netuid, (tao_key, alpha_key) in keys.items():
+            tao, alpha = decode_u64_le(values.get(tao_key)) or 0, decode_u64_le(values.get(alpha_key)) or 0
+            if tao >= MIN_POOL_TAO * RAO and alpha > 0:
+                reserves[netuid] = (tao / RAO, alpha / RAO)
+        total_tao = sum(tao for tao, _ in reserves.values())
+        return [
+            SubnetPool(
+                netuid=netuid,
+                name=subnets[netuid],
+                alphaPrice=round(tao / alpha, 9),
+                liquidityTao=round(tao, 2),
+                alphaReserve=round(alpha, 2),
+                emissionPct=round(tao / total_tao * 100.0, 2),
+                source="live",
+            )
+            for netuid, (tao, alpha) in reserves.items()
+        ]
 
     def select_wallet(self, mode: Literal["sandbox", "local"], wallet_name: Optional[str] = None) -> None:
         if mode == "local":

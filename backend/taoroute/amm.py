@@ -145,7 +145,6 @@ def plan_rebalance(
         )
         dummy_pool = to_pool or SubnetPool(
             netuid=to_nid,
-            name=f"SN{to_nid}",
             alphaPrice=0.02,
             liquidityTao=bottleneck_liq,
         )

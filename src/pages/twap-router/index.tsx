@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react'
 
 import { AppShell } from '../../components/layout/AppShell'
+import { LoadingState } from '../../components/ui/LogoLoader'
 import { useTaoRoute } from '../../context/TaoRouteContext'
 import { roundDown, stakeableInSlices } from '../../lib/balance'
 import { quoteTrade } from '../../lib/trade'
-import { exampleTrade, startingAmount, subnets as fallbackSubnets, twapDefaults } from '../../data/mockData'
+import { exampleTrade, startingAmount, twapDefaults } from '../../data/mockData'
 import type { AppScreenProps } from '../../types/routes'
 import { OrderBuilder } from './components/OrderBuilder'
 import { OrderOutcome } from './components/OrderOutcome'
@@ -36,8 +37,10 @@ function saveLastNetuid(netuid: number) {
 /** Route: /app/twap. Opens on the last subnet visited, or on ?subnet=<netuid>. */
 export default function TwapRouter(props: Props) {
   const { state, side, network = 'testnet', trade, onNetworkChange, onNavigate } = { ...args, ...props }
-  const { loading, subnets, wallet, currentBlock, submitTwap } = useTaoRoute()
+  const { loading, subnets, getSubnet, wallet, currentBlock, submitTwap } = useTaoRoute()
   const [status, setStatus] = useState(state as OrderState)
+  const [pending, setPending] = useState<OrderState | null>(null)
+  const sending = useRef(false)
   const initialNetuid = subnetFromUrl() ?? readLastNetuid() ?? trade?.netuid ?? exampleTrade.netuid
   const initialSide = (trade?.side ?? side) as Order['side']
   const mostStakeable = (netuid: number, maxSlippagePct: number) => {
@@ -90,13 +93,17 @@ export default function TwapRouter(props: Props) {
   const amountTao = Math.max(0, Number(order.amount) || 0)
   const balanceTao = order.side === 'stake' ? wallet.freeTao : (wallet.stakedByNetuid[order.netuid] ?? 0)
   const maxTao = order.side === 'stake' ? mostStakeable(order.netuid, order.maxSlippagePct) : roundDown(balanceTao)
-  const activePool = subnets.find((s) => s.netuid === order.netuid) ?? subnets[0] ?? fallbackSubnets[0]
-  const quote = quoteTrade(activePool.liquidityTao, amountTao, {
+  const liquidityTao = getSubnet(order.netuid).liquidityTao
+  const quote = quoteTrade(liquidityTao, amountTao, {
     maxSlippagePct: order.maxSlippagePct,
   })
   const slices = buildSchedule(quote, order, status, currentBlock)
 
   const runOrder = async (dryRun: boolean) => {
+    // A second click before the first order is placed must not place another.
+    if (sending.current) return
+    sending.current = true
+    setPending(dryRun ? 'dry-run' : 'started')
     const job = await submitTwap({
       direction: order.side,
       netuid: order.netuid,
@@ -106,6 +113,8 @@ export default function TwapRouter(props: Props) {
       autoPause: order.autoPause,
       dryRun,
     })
+    sending.current = false
+    setPending(null)
     if (job) setStatus(dryRun ? 'dry-run' : 'started')
   }
 
@@ -126,6 +135,7 @@ export default function TwapRouter(props: Props) {
           maxTao={maxTao}
           sliceCount={quote.slices}
           status={status}
+          pending={pending}
           network={network}
           onChange={(change) => {
             if ('amount' in change) {
@@ -156,13 +166,17 @@ export default function TwapRouter(props: Props) {
           onViewJobs={() => onNavigate?.('/app/jobs')}
         />
         <div className="grid min-w-0 grid-cols-1 gap-5">
-          <OrderOutcome
-            quote={quote}
-            amountTao={amountTao}
-            liquidityTao={activePool.liquidityTao}
-            order={order}
-            slices={slices}
-          />
+          {loading && subnets.length === 0 ? (
+            <LoadingState>Reading pools from {network === 'finney' ? 'Finney' : 'testnet'}</LoadingState>
+          ) : (
+            <OrderOutcome
+              quote={quote}
+              amountTao={amountTao}
+              liquidityTao={liquidityTao}
+              order={order}
+              slices={slices}
+            />
+          )}
         </div>
       </div>
     </AppShell>
@@ -181,5 +195,6 @@ export const argTypes = {
 
 function subnetFromUrl() {
   const value = new URLSearchParams(window.location.search).get('subnet')
-  return fallbackSubnets.find((subnet) => String(subnet.netuid) === value)?.netuid
+  // If it has no pool, the page moves to one that does.
+  return value && /^\d+$/.test(value) ? Number(value) : undefined
 }

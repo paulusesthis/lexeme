@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react'
 
 import { AppShell } from '../../components/layout/AppShell'
 import { Button } from '../../components/ui/Button'
+import { LoadingState } from '../../components/ui/LogoLoader'
 import { EmptyState } from '../../components/ui/Section'
 import { Segmented } from '../../components/ui/Segmented'
 import { useTaoRoute } from '../../context/TaoRouteContext'
@@ -17,7 +18,7 @@ type Props = AppScreenProps & Partial<typeof args>
 /** Route: /app/jobs */
 export default function JobsLogs(props: Props) {
   const { network, onNetworkChange, onNavigate, filter: filterArg } = { ...args, ...props }
-  const { jobs, updateJobStatus } = useTaoRoute()
+  const { loading, jobs, updateJobStatus } = useTaoRoute()
   const [filter, setFilter] = useState<Filter>(filterArg as Filter)
   const [openId, setOpenId] = useState<string | null>(null)
 
@@ -71,6 +72,8 @@ export default function JobsLogs(props: Props) {
             />
           ))}
         </ul>
+      ) : loading && jobs.length === 0 ? (
+        <LoadingState>Loading your jobs</LoadingState>
       ) : (
         <EmptyState
           title={filter === 'all' ? 'No jobs yet' : `No ${label.toLowerCase()} jobs`}

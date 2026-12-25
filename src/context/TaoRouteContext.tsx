@@ -1,7 +1,6 @@
-import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 
 import {
-  subnets as fallbackSubnets,
   wallet as fallbackWallet,
   type Job,
   type JobStatus,
@@ -14,6 +13,7 @@ import {
 import { api, type WalletResponse } from '../lib/api'
 
 type CachedSnapshot = {
+  savedAt: number
   chainConnected: boolean
   currentBlock: number
   subnets: Subnet[]
@@ -22,6 +22,9 @@ type CachedSnapshot = {
   watchers: Watcher[]
   slippageSaved30dTao: number
 }
+
+/** A saved copy older than this would visibly rearrange itself once fresh data lands, so the loader is shown instead. */
+const CACHE_MAX_AGE_MS = 60_000
 
 const cacheKey = (network: NetworkId) => `taoroute:live:${network}`
 const LAST_WALLET_KEY = 'lexeme:lastWallet'
@@ -63,7 +66,8 @@ function writeWalletHint(w: WalletResponse) {
 function readCache(network: NetworkId): CachedSnapshot | null {
   try {
     const raw = sessionStorage.getItem(cacheKey(network))
-    return raw ? (JSON.parse(raw) as CachedSnapshot) : null
+    const saved = raw ? (JSON.parse(raw) as CachedSnapshot) : null
+    return saved && Date.now() - saved.savedAt < CACHE_MAX_AGE_MS ? saved : null
   } catch {
     return null
   }
@@ -131,6 +135,15 @@ type TaoRouteContextValue = {
 
 const TaoRouteContext = createContext<TaoRouteContextValue | null>(null)
 
+/** The same wallet on another network, where its balances are not known yet. */
+function withoutBalances(wallet: WalletResponse, network: NetworkId): WalletResponse {
+  return { ...wallet, network, freeTao: 0, stakedTao: 0, otherStakedTao: 0, stakedByNetuid: {} }
+}
+
+const NO_SUBNETS: Subnet[] = []
+const NO_JOBS: Job[] = []
+const NO_WATCHERS: Watcher[] = []
+
 export function TaoRouteProvider({
   network,
   setNetwork,
@@ -143,12 +156,14 @@ export function TaoRouteProvider({
   const initialCache = readCache(network)
   const walletHint = readWalletHint()
 
-  const [loading, setLoading] = useState(!initialCache)
+  const [loadingData, setLoading] = useState(!initialCache)
+  // Which network the data below belongs to. It lags `network` for a moment after switching.
+  const [dataNetwork, setDataNetwork] = useState(network)
   const [backendOnline, setBackendOnline] = useState(Boolean(initialCache))
   const [chainConnected, setChainConnected] = useState(initialCache?.chainConnected ?? false)
   const [currentBlock, setCurrentBlock] = useState(initialCache?.currentBlock ?? 0)
-  const [subnets, setSubnets] = useState<Subnet[]>(initialCache?.subnets ?? [])
-  const [wallet, setWallet] = useState<WalletResponse>(
+  const [subnetData, setSubnets] = useState<Subnet[]>(initialCache?.subnets ?? [])
+  const [walletData, setWallet] = useState<WalletResponse>(
     initialCache?.wallet ?? {
       mode: walletHint?.mode ?? 'sandbox',
       walletName: walletHint?.walletName ?? 'sandbox',
@@ -166,8 +181,8 @@ export function TaoRouteProvider({
       availableLocalWallets: [],
     }
   )
-  const [jobs, setJobs] = useState<Job[]>(initialCache?.jobs ?? [])
-  const [watchers, setWatchers] = useState<Watcher[]>(initialCache?.watchers ?? [])
+  const [jobData, setJobs] = useState<Job[]>(initialCache?.jobs ?? [])
+  const [watcherData, setWatchers] = useState<Watcher[]>(initialCache?.watchers ?? [])
   const [slippageSaved30dTao, setSlippageSaved30dTao] = useState(initialCache?.slippageSaved30dTao ?? 0)
   const [actionError, setActionError] = useState<string | null>(null)
   const requestIdRef = useRef(0)
@@ -189,6 +204,7 @@ export function TaoRouteProvider({
       // Discard stale responses if the user switched networks while this request was in flight
       if (reqId !== requestIdRef.current || activeNetworkRef.current !== targetNetwork) return
 
+      setDataNetwork(targetNetwork)
       setBackendOnline(true)
       setChainConnected(health.connected)
       setCurrentBlock(health.currentBlock)
@@ -201,6 +217,7 @@ export function TaoRouteProvider({
       setLoading(false)
 
       writeCache(targetNetwork, {
+        savedAt: Date.now(),
         chainConnected: health.connected,
         currentBlock: health.currentBlock,
         subnets: liveSubnets,
@@ -220,6 +237,7 @@ export function TaoRouteProvider({
   useEffect(() => {
     // Immediately enter loading state on network switch so old network balances/stats never linger
     setLoading(true)
+    setDataNetwork(network)
     const cached = readCache(network)
     if (cached) {
       setChainConnected(cached.chainConnected)
@@ -231,8 +249,15 @@ export function TaoRouteProvider({
       setWallet((prev) =>
         cached.wallet && cached.wallet.mode === prev.mode && cached.wallet.walletName === prev.walletName
           ? cached.wallet
-          : prev
+          : withoutBalances(prev, network)
       )
+    } else {
+      // Nothing saved for this network yet. Show it as loading, not the last network's pools and jobs.
+      setSubnets([])
+      setJobs([])
+      setWatchers([])
+      setSlippageSaved30dTao(0)
+      setWallet((prev) => withoutBalances(prev, network))
     }
     void refreshAll()
     const id = window.setInterval(() => {
@@ -241,19 +266,22 @@ export function TaoRouteProvider({
     return () => window.clearInterval(id)
   }, [network, refreshAll])
 
+  // Right after switching, the last network's data is still here. Never show it under the new network's name.
+  const current = dataNetwork === network
+  const loading = loadingData || !current
+  const subnets = current ? subnetData : NO_SUBNETS
+  const jobs = current ? jobData : NO_JOBS
+  const watchers = current ? watcherData : NO_WATCHERS
+  const wallet = useMemo(
+    () => (current ? walletData : withoutBalances(walletData, network)),
+    [current, walletData, network]
+  )
+
   const getSubnet = useCallback(
     (netuid: number): Subnet => {
-      const found = subnets.find((s) => s.netuid === netuid) ?? fallbackSubnets.find((s) => s.netuid === netuid)
-      if (found) return found
-      return {
-        netuid,
-        name: `Subnet ${netuid}`,
-        alphaPrice: 0.01,
-        change24h: null,
-        liquidityTao: 1000,
-        rawApy: null,
-        netApy: null,
-      }
+      const found = subnets.find((s) => s.netuid === netuid)
+      // Not loaded, or not open for trading. Zeros and blanks, never made-up figures.
+      return found ?? { netuid, name: '', alphaPrice: 0, change24h: null, liquidityTao: 0, rawApy: null, netApy: null }
     },
     [subnets]
   )

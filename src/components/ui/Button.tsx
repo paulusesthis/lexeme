@@ -1,15 +1,18 @@
 import React from 'react'
 
 import { cn } from '../../lib/cn'
+import { LogoLoader } from './LogoLoader'
 
 type Props = React.ButtonHTMLAttributes<HTMLButtonElement> & {
   /** primary: white, one per view. secondary: dark. ghost: text only. danger: abort, cancel. */
   variant?: 'primary' | 'secondary' | 'ghost' | 'danger'
   /** sm: table rows. md: forms and bars. lg: hero. */
   size?: 'sm' | 'md' | 'lg'
+  /** Shown with the loader while the action runs, such as "Starting". The button cannot be pressed again until it ends. */
+  busy?: string | false
 }
 
-export function Button({ variant = 'secondary', size = 'md', type = 'button', className, ...rest }: Props) {
+export function Button({ variant = 'secondary', size = 'md', type = 'button', busy, disabled, className, children, ...rest }: Props) {
   return (
     <button
       type={type}
@@ -19,10 +22,22 @@ export function Button({ variant = 'secondary', size = 'md', type = 'button', cl
         'disabled:pointer-events-none disabled:opacity-50',
         variants[variant],
         sizes[size],
+        busy && 'disabled:opacity-100',
         className
       )}
+      disabled={disabled || Boolean(busy)}
+      aria-busy={busy ? true : undefined}
       {...rest}
-    />
+    >
+      {busy ? (
+        <>
+          <LogoLoader mono className="size-4" />
+          {busy}
+        </>
+      ) : (
+        children
+      )}
+    </button>
   )
 }
 

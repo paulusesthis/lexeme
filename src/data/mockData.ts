@@ -7,6 +7,7 @@
 
 export type Subnet = {
   netuid: number
+  /** Set on-chain by the subnet's owner; empty if they have not. */
   name: string
   /** Alpha spot price, in TAO. */
   alphaPrice: number
@@ -20,24 +21,6 @@ export type Subnet = {
   netApy: number | null
   /** "fallback" marks sample prices shown while the chain is unreachable. */
   source?: 'live' | 'fallback'
-}
-
-/** The first five are the ones previewed on the landing page. */
-export const subnets: Subnet[] = [
-  { netuid: 1, name: 'Apex', alphaPrice: 0.0187, change24h: null, liquidityTao: 1146, rawApy: null, netApy: null },
-  { netuid: 8, name: 'PTN', alphaPrice: 0.0412, change24h: null, liquidityTao: 1480, rawApy: null, netApy: null },
-  { netuid: 18, name: 'Zeus', alphaPrice: 0.0093, change24h: null, liquidityTao: 612, rawApy: null, netApy: null },
-  { netuid: 19, name: 'Vision', alphaPrice: 0.0148, change24h: null, liquidityTao: 985, rawApy: null, netApy: null },
-  { netuid: 64, name: 'Chutes', alphaPrice: 0.1124, change24h: null, liquidityTao: 2940, rawApy: null, netApy: null },
-  { netuid: 3, name: 'Templar', alphaPrice: 0.0296, change24h: null, liquidityTao: 874, rawApy: null, netApy: null },
-  { netuid: 4, name: 'Targon', alphaPrice: 0.0684, change24h: null, liquidityTao: 1920, rawApy: null, netApy: null },
-  { netuid: 51, name: 'Lium', alphaPrice: 0.0531, change24h: null, liquidityTao: 1735, rawApy: null, netApy: null },
-  { netuid: 56, name: 'Gradients', alphaPrice: 0.0327, change24h: null, liquidityTao: 1310, rawApy: null, netApy: null },
-  { netuid: 62, name: 'Ridges', alphaPrice: 0.0458, change24h: null, liquidityTao: 1065, rawApy: null, netApy: null },
-]
-
-export function getSubnet(netuid: number): Subnet {
-  return subnets.find((s) => s.netuid === netuid) ?? subnets[0]
 }
 
 // ---------------------------------------------------------------- Wallet

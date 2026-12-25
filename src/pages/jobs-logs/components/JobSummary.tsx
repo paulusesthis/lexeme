@@ -2,7 +2,7 @@ import React from 'react'
 
 import { useTaoRoute } from '../../../context/TaoRouteContext'
 import { cn } from '../../../lib/cn'
-import { formatTao } from '../../../lib/format'
+import { formatTao, subnetLabel } from '../../../lib/format'
 import type { Job, JobStatus } from '../../../data/mockData'
 
 export const statuses: Record<JobStatus, { label: string; text: string; fill: string }> = {
@@ -29,7 +29,7 @@ export function JobTitle({ job }: { job: Job }) {
   const staking = /^(stake|limit stake)/i.test(job.action)
   return (
     <>
-      {staking ? 'Stake' : 'Unstake'} {amount} {staking ? 'into' : 'from'} SN{first} {getSubnet(first).name}
+      {staking ? 'Stake' : 'Unstake'} {amount} {staking ? 'into' : 'from'} {subnetLabel(getSubnet(first))}
     </>
   )
 }

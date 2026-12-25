@@ -1,6 +1,7 @@
 import React from 'react'
 import { ArrowRight } from 'lucide-react'
 
+import { SubnetPicker } from '../../../components/trade/SubnetPicker'
 import { Button } from '../../../components/ui/Button'
 import { Card } from '../../../components/ui/Card'
 import { Field, Input, Select } from '../../../components/ui/Field'
@@ -22,6 +23,8 @@ type Props = {
   maxTao: number
   sliceCount: number
   status: OrderState
+  /** The action being sent right now, if any. */
+  pending: OrderState | null
   network: NetworkId
   onChange: (change: Partial<Order>) => void
   onDryRun: () => void
@@ -37,6 +40,7 @@ export function OrderBuilder({
   maxTao,
   sliceCount,
   status,
+  pending,
   network,
   onChange,
   onDryRun,
@@ -44,14 +48,14 @@ export function OrderBuilder({
   onUseTestnet,
   onViewJobs,
 }: Props) {
-  const { subnets } = useTaoRoute()
+  const { wallet } = useTaoRoute()
   const staking = order.side === 'stake'
   const amountError = balanceError(amountTao, balanceTao, maxTao, order.side) || sliceError(sliceCount)
   const ready = amountTao > 0 && !amountError
   const dryRunOnly = network === 'finney'
 
   return (
-    <Card className="lg:sticky lg:top-20">
+    <Card className="overflow-visible lg:sticky lg:top-20">
       <div className="flex flex-col gap-4 p-4 sm:gap-5 sm:p-5">
         <Segmented
           label="Order side"
@@ -65,17 +69,12 @@ export function OrderBuilder({
         />
 
         <Field label="Subnet" htmlFor="twap-subnet">
-          <Select
+          <SubnetPicker
             id="twap-subnet"
             value={order.netuid}
-            onChange={(event) => onChange({ netuid: Number(event.target.value) })}
-          >
-            {subnets.map((subnet) => (
-              <option key={subnet.netuid} value={subnet.netuid}>
-                SN{subnet.netuid} {subnet.name}
-              </option>
-            ))}
-          </Select>
+            staked={staking ? undefined : wallet.stakedByNetuid}
+            onChange={(netuid) => onChange({ netuid })}
+          />
         </Field>
 
         <Field
@@ -161,13 +160,14 @@ export function OrderBuilder({
 
       <div className="border-t border-line p-4 sm:p-5">
         <div className="grid grid-cols-2 gap-2">
-          <Button className="h-10 px-2 text-[13px] sm:text-sm" disabled={!ready} onClick={onDryRun}>
+          <Button className="h-10 px-2 text-[13px] sm:text-sm" busy={pending === 'dry-run' && 'Checking'} disabled={!ready || pending !== null} onClick={onDryRun}>
             Dry run
           </Button>
           <Button
             variant="primary"
             className="h-10 px-2 text-[13px] sm:text-sm"
-            disabled={!ready || dryRunOnly || status === 'started'}
+            busy={pending === 'started' && 'Starting'}
+            disabled={!ready || dryRunOnly || status === 'started' || pending !== null}
             onClick={onStart}
           >
             {status === 'started' ? 'TWAP started' : 'Start TWAP'}

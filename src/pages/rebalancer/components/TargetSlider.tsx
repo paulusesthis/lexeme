@@ -4,6 +4,7 @@ import { X } from 'lucide-react'
 import { Range } from '../../../components/ui/Range'
 import { SubnetName } from '../../../components/ui/SubnetName'
 import { useTaoRoute } from '../../../context/TaoRouteContext'
+import { subnetLabel } from '../../../lib/format'
 import type { TargetWeight } from '../../../data/mockData'
 
 export function TargetSlider({
@@ -18,7 +19,7 @@ export function TargetSlider({
   onRemove: () => void
 }) {
   const { getSubnet } = useTaoRoute()
-  const name = `SN${netuid} ${getSubnet(netuid).name}`
+  const name = subnetLabel(getSubnet(netuid))
 
   return (
     <div>

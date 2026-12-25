@@ -10,6 +10,8 @@ type Props = {
   total: number
   hasStake: boolean
   status: PlanState
+  /** The action being sent right now, if any. */
+  pending: PlanState | null
   network: NetworkId
   onDryRun: () => void
   onExecute: () => void
@@ -18,20 +20,26 @@ type Props = {
 }
 
 /** Bottom of the target panel: run the plan, or say what is stopping it. */
-export function PlanActions({ stepCount, total, hasStake, status, network, ...on }: Props) {
+export function PlanActions({ stepCount, total, hasStake, status, pending, network, ...on }: Props) {
   const ready = hasStake && total === 100 && stepCount > 0
   const dryRunOnly = network === 'finney'
 
   return (
     <div className="border-t border-line p-4 sm:p-5">
       <div className="grid grid-cols-2 gap-2">
-        <Button className="h-10 px-2" disabled={!ready || status === 'queued'} onClick={on.onDryRun}>
+        <Button
+          className="h-10 px-2"
+          busy={pending === 'dry-run' && 'Checking'}
+          disabled={!ready || status === 'queued' || pending !== null}
+          onClick={on.onDryRun}
+        >
           Dry run
         </Button>
         <Button
           variant="primary"
           className="h-10 px-2"
-          disabled={!ready || dryRunOnly || status === 'queued'}
+          busy={pending === 'queued' && 'Starting'}
+          disabled={!ready || dryRunOnly || status === 'queued' || pending !== null}
           onClick={on.onExecute}
         >
           {status === 'queued' ? 'Rebalance started' : 'Rebalance'}

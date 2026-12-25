@@ -15,7 +15,7 @@ export const watcherKinds: Record<WatcherKind, KindInfo> = {
   'stop-loss': { label: 'Stop loss', direction: 'down', side: 'unstake', defaultPct: -10 },
 }
 
-/** Percent the price has to move from spot to reach target; negative is a fall. */
+/** Percent the price has to move from spot to reach target; negative is a fall. NaN without a live price. */
 export function percentToTarget(spot: number, target: number) {
-  return (target / spot - 1) * 100
+  return spot > 0 ? (target / spot - 1) * 100 : NaN
 }

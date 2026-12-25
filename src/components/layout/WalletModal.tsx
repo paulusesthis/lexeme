@@ -20,6 +20,7 @@ export function WalletModal({ open, onClose }: Props) {
   const [busy, setBusy] = useState(false)
   const [passphrase, setPassphrase] = useState('')
   const [unlockError, setUnlockError] = useState('')
+  const [unlocking, setUnlocking] = useState(false)
 
   useEffect(() => {
     if (!open) return
@@ -41,6 +42,7 @@ export function WalletModal({ open, onClose }: Props) {
   const handleUnlock = async (event: React.FormEvent) => {
     event.preventDefault()
     setBusy(true)
+    setUnlocking(true)
     setUnlockError('')
     try {
       await unlockWallet(wallet.walletName, passphrase)
@@ -48,6 +50,7 @@ export function WalletModal({ open, onClose }: Props) {
       setUnlockError(error instanceof Error ? error.message : 'Could not unlock this wallet.')
     }
     setPassphrase('')
+    setUnlocking(false)
     setBusy(false)
   }
 
@@ -149,7 +152,7 @@ export function WalletModal({ open, onClose }: Props) {
                               onChange={(event) => setPassphrase(event.target.value)}
                             />
                           </div>
-                          <Button type="submit" className="h-10" disabled={busy || !passphrase}>
+                          <Button type="submit" className="h-10" busy={unlocking && 'Unlocking'} disabled={busy || !passphrase}>
                             Unlock
                           </Button>
                         </div>

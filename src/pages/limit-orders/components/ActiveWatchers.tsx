@@ -1,7 +1,9 @@
 import React, { useState } from 'react'
 
 import { Button } from '../../../components/ui/Button'
+import { LoadingState } from '../../../components/ui/LogoLoader'
 import { EmptyState, Section } from '../../../components/ui/Section'
+import { useTaoRoute } from '../../../context/TaoRouteContext'
 import type { Watcher } from '../../../data/mockData'
 
 import { WatcherList } from './WatcherList'
@@ -12,6 +14,7 @@ type Props = {
 }
 
 export function ActiveWatchers({ watchers, onChange }: Props) {
+  const { loading } = useTaoRoute()
   const [cancelled, setCancelled] = useState<Watcher | null>(null)
   const paused = watchers.filter((watcher) => watcher.status === 'paused').length
 
@@ -51,7 +54,9 @@ export function ActiveWatchers({ watchers, onChange }: Props) {
         </div>
       }
     >
-      {watchers.length === 0 ? (
+      {watchers.length === 0 && loading ? (
+        <LoadingState>Loading your watchers</LoadingState>
+      ) : watchers.length === 0 ? (
         <EmptyState title="Nothing being watched">
           Set a target price and create a watcher. Lexeme checks the price for you and sends the order when it gets there.
         </EmptyState>

@@ -15,7 +15,7 @@ TradeDirection = Literal["stake", "unstake"]
 
 class SubnetPool(BaseModel):
     netuid: int
-    name: str
+    name: str = ""  # Set on-chain by the subnet's owner. Many have none.
     alphaPrice: float
     # None means "not known", never zero.
     change24h: Optional[float] = None

@@ -21,7 +21,9 @@ export function WatcherList({ watchers, actions, onOpen, className }: Props) {
   const { getSubnet } = useTaoRoute()
   const distance = (watcher: Watcher) =>
     Math.abs(percentToTarget(getSubnet(watcher.netuid).alphaPrice, watcher.targetPrice))
-  const nearestFirst = [...watchers].sort((a, b) => distance(a) - distance(b))
+  // Those without a live price go last.
+  const rank = (watcher: Watcher) => (Number.isFinite(distance(watcher)) ? distance(watcher) : Infinity)
+  const nearestFirst = [...watchers].sort((a, b) => (rank(a) === rank(b) ? 0 : rank(a) - rank(b)))
 
   return (
     <ul className="divide-y divide-line">
@@ -30,7 +32,7 @@ export function WatcherList({ watchers, actions, onOpen, className }: Props) {
         const paused = watcher.status === 'paused'
         const spot = getSubnet(watcher.netuid).alphaPrice
         // The target sits at the end the price has to reach, so distance reads the same way as the price moves.
-        const gap = Math.min(100, (distance(watcher) / FAR_PCT) * 100)
+        const gap = Math.min(100, (rank(watcher) / FAR_PCT) * 100)
         const track = direction === 'up' ? { from: 100 - gap, to: 100 } : { from: gap, to: 0 }
         return (
           <li
@@ -57,15 +59,17 @@ export function WatcherList({ watchers, actions, onOpen, className }: Props) {
 
             <div className="flex items-center gap-6 max-sm:flex-wrap">
               <div className="min-w-32 flex-1">
-                <MoveTrack {...track} muted={paused} />
+                <MoveTrack {...track} muted={paused || !(spot > 0)} />
                 <div
                   className={cn(
                     'mt-3 flex justify-between gap-3 whitespace-nowrap text-[13px] tabular-nums',
                     direction === 'down' && 'flex-row-reverse'
                   )}
                 >
-                  <span className="text-muted">Now {formatPrice(spot)}</span>
-                  <span className={paused ? 'text-muted' : 'text-accent-soft'}>{distance(watcher).toFixed(1)}% to go</span>
+                  <span className="text-muted">{spot > 0 ? `Now ${formatPrice(spot)}` : 'No live price'}</span>
+                  {spot > 0 && (
+                    <span className={paused ? 'text-muted' : 'text-accent-soft'}>{distance(watcher).toFixed(1)}% to go</span>
+                  )}
                 </div>
               </div>
               {actions && <div className="flex gap-1 max-sm:w-full">{actions(watcher)}</div>}

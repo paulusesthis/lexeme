@@ -10,9 +10,9 @@ import type { Navigate } from '../../../types/routes'
 
 /** The example order, priced against the live pool. */
 export function TwapPreview({ onNavigate }: { onNavigate?: Navigate }) {
-  const { getSubnet } = useTaoRoute()
+  const { subnets } = useTaoRoute()
   const { netuid, amountTao, maxSlippagePct } = exampleTrade
-  const { liquidityTao } = getSubnet(netuid)
+  const liquidityTao = subnets.find((s) => s.netuid === netuid)?.liquidityTao ?? EXAMPLE_POOL_TAO
   const quote = quoteTrade(liquidityTao, amountTao, { maxSlippagePct })
   return (
     <div className="px-4 py-6 sm:px-5">
@@ -33,3 +33,6 @@ export function TwapPreview({ onNavigate }: { onNavigate?: Navigate }) {
     </div>
   )
 }
+
+/** Used until the live pool loads. */
+const EXAMPLE_POOL_TAO = 1146

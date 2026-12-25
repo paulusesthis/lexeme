@@ -1,6 +1,7 @@
 """Orders that are interrupted, oversized, split across validators, or placed while something else changes."""
 
 import asyncio
+import time
 
 import pytest
 
@@ -8,7 +9,7 @@ from taoroute.config import DEMO_MAX_ACTIVE, MAX_SLICES
 from taoroute.errors import InvalidOrder, SlippageExceeded, WalletSwitched
 from taoroute.models import LocalWalletInfo, RebalanceExecuteRequest, TargetWeight, TwapRequest, WatcherCreate
 from taoroute.sdk import Router
-from taoroute.subtensor_client import RAO, StakePosition, compound_pct, split_sale
+from taoroute.subtensor_client import MARKET_STATS_TTL, RAO, StakePosition, compound_pct, split_sale
 
 run = asyncio.run
 A, B = "0x" + "aa" * 32, "0x" + "bb" * 32
@@ -214,7 +215,10 @@ def test_the_sandbox_cannot_spend_what_it_does_not_have(engine, chain, storage):
 
 
 def test_failed_refresh_keeps_the_last_good_stats(chain, monkeypatch):
+    reads = []
+
     async def good_yields(_n):
+        reads.append(1)
         return {1: {"netApy": 40.0, "rawApy": 50.0}}
 
     async def good_prices(_n):
@@ -227,12 +231,14 @@ def test_failed_refresh_keeps_the_last_good_stats(chain, monkeypatch):
     monkeypatch.setattr(chain, "_fetch_prices_24h_ago", good_prices)
     run(chain.refresh_market_stats("testnet"))
     monkeypatch.setattr(chain, "_fetch_prices_24h_ago", down)
+    fetched, prices = chain._stats_parts[("testnet", "prices")]
+    chain._stats_parts[("testnet", "prices")] = (fetched - MARKET_STATS_TTL, prices)
     run(chain.refresh_market_stats("testnet"))
     stamp, stats = chain._cache_stats["testnet"]
     assert stats[1] == {"netApy": 40.0, "rawApy": 50.0, "price24hAgo": 0.016}
-    import time
-
-    assert 500 < time.time() - stamp < 600, "should retry within seconds, not ten minutes"
+    age = time.time() - stamp
+    assert MARKET_STATS_TTL - 60 < age < MARKET_STATS_TTL, "should retry within seconds"
+    assert len(reads) == 1, "the half that worked should not be read again"
 
 
 def test_absurd_yields_are_blank():

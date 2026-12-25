@@ -20,14 +20,20 @@ export function formatPct(value: number | null, digits = 1) {
   return value === null ? '—' : `${formatNumber(value, digits)}%`
 }
 
-/** 2.4 → "+2.4%"; unknown → "—" */
+/** 2.4 → "+2.4%"; unknown → "—". Past 999% the exact figure means nothing, and does not fit. */
 export function formatChange(value: number | null, digits = 1) {
-  return value === null ? '—' : `${formatSigned(value, digits)}%`
+  if (value === null) return '—'
+  return value > 999 ? '>999%' : `${formatSigned(value, digits)}%`
 }
 
 /** Text color for a rise, a fall, or no known change. */
 export function changeTone(value: number | null) {
   return !value ? 'text-muted' : value > 0 ? 'text-positive' : 'text-negative'
+}
+
+/** "SN8 Vanta", or just "SN8" when its owner has not named it. */
+export function subnetLabel({ netuid, name }: { netuid: number; name: string }) {
+  return name ? `SN${netuid} ${name}` : `SN${netuid}`
 }
 
 /** 4812940 → "#4,812,940" */

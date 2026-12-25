@@ -129,6 +129,78 @@
   }
 }
 
+/* Logo loader. Each slice grows in from the side the order arrives, holds, then shrinks out the other side. */
+@layer components {
+  .lx-loader rect {
+    transform-box: fill-box;
+    animation: var(--cycle, 2.6s) cubic-bezier(0.5, 0, 0.3, 1) calc(var(--i) * var(--step, 75ms)) infinite backwards;
+  }
+
+  .lx-loader .lx-slice-x {
+    animation-name: lx-slice-x;
+  }
+
+  .lx-loader .lx-slice-y {
+    animation-name: lx-slice-y;
+  }
+
+  /* Fill and drain a single time, a little faster. The timings in LogoLoader.tsx depend on these. */
+  .lx-loader-once {
+    --cycle: 1.9s;
+    --step: 55ms;
+  }
+
+  .lx-loader-once rect {
+    animation-iteration-count: 1;
+    animation-fill-mode: both;
+  }
+
+  /* Hold the complete mark while it fades out. */
+  .lx-loader-whole rect {
+    animation: none;
+  }
+
+  /* Rows arriving together settle in one after another. */
+  .lx-row-in {
+    animation: lx-row-in 420ms cubic-bezier(0.23, 1, 0.32, 1) calc(var(--i) * 30ms) backwards;
+  }
+
+  /* Quick loads finish before this shows, so the loader never just flashes. */
+  .lx-appear {
+    animation: lx-appear 250ms ease-out 150ms backwards;
+  }
+}
+
+@keyframes lx-slice-x {
+  0% { transform: scaleX(0); transform-origin: var(--from); }
+  11%, 50% { transform: scaleX(1); transform-origin: var(--from); }
+  50.01% { transform: scaleX(1); transform-origin: var(--to); }
+  61%, 100% { transform: scaleX(0); transform-origin: var(--to); }
+}
+
+@keyframes lx-slice-y {
+  0% { transform: scaleY(0); transform-origin: var(--from); }
+  11%, 50% { transform: scaleY(1); transform-origin: var(--from); }
+  50.01% { transform: scaleY(1); transform-origin: var(--to); }
+  61%, 100% { transform: scaleY(0); transform-origin: var(--to); }
+}
+
+@keyframes lx-row-in {
+  from { opacity: 0; transform: translateY(10px); }
+}
+
+@keyframes lx-appear {
+  from { opacity: 0; }
+}
+
+/* A still, complete mark. The general rule below would make an endless animation flicker. */
+@media (prefers-reduced-motion: reduce) {
+  .lx-loader rect,
+  .lx-row-in {
+    animation: none !important;
+  }
+}
+
 /* Range slider: a thin track, filled to --fill, with a 24px touch target. */
 @layer components {
   .lx-range {

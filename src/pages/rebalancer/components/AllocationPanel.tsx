@@ -1,10 +1,9 @@
-import React, { useEffect, useRef, useState } from 'react'
-import { AnimatePresence, motion } from 'framer-motion'
+import React, { useCallback, useState } from 'react'
 import { Plus } from 'lucide-react'
 
+import { SubnetList } from '../../../components/trade/SubnetPicker'
 import { Button } from '../../../components/ui/Button'
 import { Card } from '../../../components/ui/Card'
-import { SubnetName } from '../../../components/ui/SubnetName'
 import { useTaoRoute } from '../../../context/TaoRouteContext'
 import { cn } from '../../../lib/cn'
 import type { TargetWeight } from '../../../data/mockData'
@@ -25,24 +24,9 @@ export function AllocationPanel({
 }) {
   const { subnets } = useTaoRoute()
   const [adding, setAdding] = useState(false)
-  const pickerRef = useRef<HTMLDivElement>(null)
   const total = totalPct(targets)
 
-  useEffect(() => {
-    if (!adding) return
-    const onDown = (e: MouseEvent) => {
-      if (pickerRef.current && !pickerRef.current.contains(e.target as Node)) setAdding(false)
-    }
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setAdding(false)
-    }
-    document.addEventListener('mousedown', onDown)
-    window.addEventListener('keydown', onKey)
-    return () => {
-      document.removeEventListener('mousedown', onDown)
-      window.removeEventListener('keydown', onKey)
-    }
-  }, [adding])
+  const closeList = useCallback(() => setAdding(false), [])
   const available = subnets.filter(({ netuid }) => !targets.some((target) => target.netuid === netuid))
   const presets = [
     { label: 'Equal', targets: equalWeight(targets) },
@@ -105,7 +89,7 @@ export function AllocationPanel({
             </Button>
           </div>
         )}
-        <div ref={pickerRef} className="relative">
+        <div className="relative">
           <Button
             className="w-full"
             aria-expanded={adding}
@@ -115,35 +99,17 @@ export function AllocationPanel({
             <Plus className="size-4" aria-hidden="true" />
             Add a subnet
           </Button>
-          <AnimatePresence>
-            {adding && available.length > 0 && (
-              <motion.div
-                role="group"
-                aria-label="Subnets to add"
-                initial={{ opacity: 0, y: 6, scale: 0.98 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: 4, scale: 0.98 }}
-                transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
-                className="absolute bottom-full left-0 right-0 z-30 mb-2 max-h-56 overflow-y-auto rounded-xl border border-line-strong bg-card p-2.5 shadow-2xl"
-              >
-                <div className="flex flex-wrap gap-1.5">
-                  {available.map(({ netuid }) => (
-                    <button
-                      key={netuid}
-                      type="button"
-                      onClick={() => {
-                        onChange([...targets, { netuid, pct: 0 }])
-                        setAdding(false)
-                      }}
-                      className="h-8 rounded-md border border-line bg-raised px-2.5 text-[13px] transition-[border-color,background-color] duration-150 ease-out hover:border-line-strong hover:bg-control"
-                    >
-                      <SubnetName netuid={netuid} />
-                    </button>
-                  ))}
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
+          {adding && available.length > 0 && (
+            <SubnetList
+              subnets={available}
+              className="bottom-full mb-1.5"
+              onClose={closeList}
+              onPick={(netuid) => {
+                onChange([...targets, { netuid, pct: 0 }])
+                setAdding(false)
+              }}
+            />
+          )}
         </div>
       </div>
       {children}

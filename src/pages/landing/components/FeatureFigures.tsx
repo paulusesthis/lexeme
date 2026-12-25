@@ -41,10 +41,10 @@ export function TriggerFigure() {
 export function RebalanceFigure() {
   return (
     <ul className="flex h-full flex-col justify-between py-1">
-      {weights.map(({ netuid, currentPct, targetPct }) => (
+      {weights.map(({ netuid, name, currentPct, targetPct }) => (
           <li key={netuid}>
             <div className="flex items-baseline justify-between gap-3 text-[13px]">
-              <SubnetName netuid={netuid} />
+              <SubnetName netuid={netuid} name={name} />
               <span className="font-mono text-muted">
                 {currentPct}% to <span className="text-ink">{targetPct}%</span>
               </span>
@@ -86,9 +86,9 @@ export function LocalKeyFigure() {
 }
 
 const weights = [
-  { netuid: 1, currentPct: 52, targetPct: 40 },
-  { netuid: 64, currentPct: 26, targetPct: 35 },
-  { netuid: 18, currentPct: 22, targetPct: 25 },
+  { netuid: 1, name: 'Apex', currentPct: 52, targetPct: 40 },
+  { netuid: 64, name: 'Chutes', currentPct: 26, targetPct: 35 },
+  { netuid: 18, name: 'Zeus', currentPct: 22, targetPct: 25 },
 ]
 const SCALE_PCT = 60
 const TARGET_Y = 68

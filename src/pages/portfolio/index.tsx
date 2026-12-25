@@ -2,12 +2,13 @@ import React from 'react'
 
 import { AppShell } from '../../components/layout/AppShell'
 import { Button } from '../../components/ui/Button'
+import { LoadingState } from '../../components/ui/LogoLoader'
 import { EmptyState, Section } from '../../components/ui/Section'
 import { SubnetName } from '../../components/ui/SubnetName'
 import { Table, Td, Th, Tr } from '../../components/ui/Table'
 import { useTaoRoute } from '../../context/TaoRouteContext'
 import { cn } from '../../lib/cn'
-import { changeTone, formatChange, formatNumber, formatPct, formatPrice, formatTao } from '../../lib/format'
+import { changeTone, formatChange, formatNumber, formatPct, formatPrice, formatTao, subnetLabel } from '../../lib/format'
 import type { AppScreenProps } from '../../types/routes'
 
 /** Shades for the largest positions, strongest first. The rest share the last one. */
@@ -71,7 +72,7 @@ export default function Portfolio({ network = 'testnet', onNetworkChange, onNavi
       }
     >
       {loading ? (
-        <LoadingPortfolio />
+        <LoadingState>Reading your balances</LoadingState>
       ) : (
         <>
           <p className="text-[40px] font-semibold leading-none tracking-[-0.035em] tabular-nums sm:text-[60px]">
@@ -178,7 +179,7 @@ export default function Portfolio({ network = 'testnet', onNetworkChange, onNavi
                               size="sm"
                               variant="ghost"
                               className="max-md:hidden"
-                              aria-label={`Set a take-profit on ${subnet.name}`}
+                              aria-label={`Set a take-profit on ${subnetLabel(subnet)}`}
                               onClick={() =>
                                 onNavigate?.('/app/limits', { netuid, watcherKind: 'take-profit' })
                               }
@@ -187,7 +188,7 @@ export default function Portfolio({ network = 'testnet', onNetworkChange, onNavi
                             </Button>
                             <Button
                               size="sm"
-                              aria-label={`Unstake from ${subnet.name}`}
+                              aria-label={`Unstake from ${subnetLabel(subnet)}`}
                               onClick={() => onNavigate?.('/app/twap', { netuid, side: 'unstake' })}
                             >
                               Unstake
@@ -223,18 +224,4 @@ export default function Portfolio({ network = 'testnet', onNetworkChange, onNavi
 
 function Swatch({ className }: { className: string }) {
   return <span className={cn('size-2.5 shrink-0', className)} aria-hidden="true" />
-}
-
-function LoadingPortfolio() {
-  return (
-    <div aria-label="Loading portfolio">
-      <span className="block h-12 w-64 animate-pulse rounded bg-white/[0.07]" />
-      <span className="mt-8 block h-3 w-full animate-pulse bg-white/[0.07]" />
-      <div className="mt-8 grid grid-cols-2 gap-6 lg:grid-cols-4">
-        {[0, 1, 2, 3].map((i) => (
-          <span key={i} className="block h-10 w-28 animate-pulse rounded bg-white/[0.07]" />
-        ))}
-      </div>
-    </div>
-  )
 }

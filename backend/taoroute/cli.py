@@ -9,6 +9,7 @@ from typing import Optional
 import typer
 import uvicorn
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 
 from . import keystore
@@ -65,6 +66,7 @@ def _make_engine() -> tuple[SubtensorClient, Storage, ExecutionEngine]:
 def pools(
     network: str = typer.Option("finney", "--network", "-n", help="finney or testnet"),
     size: float = typer.Option(50.0, "--size", help="Trade size in TAO for slippage preview"),
+    limit: int = typer.Option(20, "--limit", "-l", help="How many pools to show, deepest first"),
 ):
     """Inspect live Bittensor dTAO subnet pools, slippage, and Net APY."""
     client, _, engine = _make_engine()
@@ -89,10 +91,11 @@ def pools(
 
     from .amm import quote_trade
 
-    for p in pool_list[:12]:
+    pool_list.sort(key=lambda p: -p.liquidityTao)
+    for p in pool_list[: max(1, limit)]:
         q = quote_trade(p, size)
         table.add_row(
-            f"SN{p.netuid} {p.name}",
+            f"SN{p.netuid} {escape(p.name)}".strip(),  # Names come from the chain, so they may contain markup
             f"{p.alphaPrice:.5f} TAO",
             f"{p.liquidityTao:,.1f} TAO",
             "-" if p.netApy is None else f"{p.netApy:.1f}%",
@@ -101,6 +104,8 @@ def pools(
             f"+{q.savedTao:.2f} TAO",
         )
     console.print(table)
+    if len(pool_list) > limit:
+        console.print(f"[dim]Showing {limit} of {len(pool_list)} subnets. Use --limit to see more.[/dim]")
 
 
 @app.command()
