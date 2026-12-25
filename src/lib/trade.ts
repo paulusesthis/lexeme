@@ -19,6 +19,16 @@ export function priceImpactPct(liquidityTao: number, amountTao: number) {
   return (amountTao / (liquidityTao + amountTao)) * 100
 }
 
+/** Whether slicing saves enough to show: at least 0.1% once rounded. */
+export const hasSaving = (savedPct: number) => savedPct >= 0.05
+
+/** How far a trade pushes the pool's price itself, in percent. Larger than the average slippage it pays. */
+export function priceMovePct(liquidityTao: number, amountTao: number, side: 'stake' | 'unstake' = 'stake') {
+  if (amountTao <= 0 || liquidityTao <= 0) return 0
+  const ratio = (1 + amountTao / liquidityTao) ** 2
+  return (side === 'stake' ? ratio - 1 : 1 - 1 / ratio) * 100
+}
+
 /**
  * Compares sending a trade at once with slicing it as a TWAP.
  * Pass `slices` to fix the count; otherwise it is raised until each slice

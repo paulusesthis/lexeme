@@ -2,12 +2,12 @@ import React from 'react'
 
 import { cn } from '../../lib/cn'
 
-/** Dark bordered surface, unpadded so a table can run edge to edge. */
+/** The framed panel where the user acts. Use one per page; put everything else in a Section. */
 export function Card({ raised, className, ...rest }: React.HTMLAttributes<HTMLDivElement> & { raised?: boolean }) {
   return (
     <div
       className={cn(
-        'min-w-0 overflow-hidden rounded-xl border border-line transition-[border-color] duration-200 ease-out hover:border-line-strong/80',
+        'min-w-0 overflow-hidden rounded-xl border border-line',
         raised ? 'bg-raised' : 'bg-card',
         className
       )}

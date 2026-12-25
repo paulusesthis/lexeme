@@ -97,6 +97,15 @@ export const exampleTrade = {
   savedTao: 1.87,
 }
 
+/** The order size each network opens with. Finney's pools are far deeper, so a small order shows nothing there. */
+export const exampleAmounts: Record<NetworkId, number> = { testnet: exampleTrade.amountTao, finney: 500 }
+
+/** The size carried from another page, or the network's example if the user has not chosen one. */
+export function startingAmount(network: NetworkId, carriedTao?: number) {
+  const chosen = carriedTao !== undefined && !Object.values(exampleAmounts).includes(carriedTao)
+  return chosen ? carriedTao : exampleAmounts[network]
+}
+
 // ---------------------------------------------------------------- Landing
 
 /** Placeholder until the repository is public. */
@@ -187,6 +196,7 @@ export type Job = {
   totalSlices: number
   intervalBlocks: number
   maxSlippagePct: number
+  createdAt?: string
   /** Why the job was paused, when the router did it. */
   pauseReason?: string
   /** Executed slices, oldest first. */

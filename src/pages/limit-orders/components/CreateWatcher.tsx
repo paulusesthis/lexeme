@@ -1,17 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react'
 
 import { Button } from '../../../components/ui/Button'
-import { Card, CardHeader } from '../../../components/ui/Card'
+import { Card } from '../../../components/ui/Card'
 import { Field, Input, Select } from '../../../components/ui/Field'
 import { Segmented } from '../../../components/ui/Segmented'
 import { useTaoRoute } from '../../../context/TaoRouteContext'
 import { cn } from '../../../lib/cn'
-import { changeTone, formatChange, formatSigned, formatTao } from '../../../lib/format'
+import { changeTone, formatChange, formatPrice, formatSigned, formatTao } from '../../../lib/format'
 import { quoteTrade } from '../../../lib/trade'
-import { exampleTrade, type NetworkId, type Watcher, type WatcherExecutionMode, type WatcherKind } from '../../../data/mockData'
+import { exampleTrade, startingAmount, type NetworkId, type Watcher, type WatcherExecutionMode, type WatcherKind } from '../../../data/mockData'
 import type { TradeDraft } from '../../../types/routes'
 
-import { formatPrice, percentToTarget, watcherKinds } from './watcherKinds'
+import { percentToTarget, watcherKinds } from './watcherKinds'
 
 type Props = {
   initialKind: WatcherKind
@@ -43,10 +43,12 @@ export function CreateWatcher({ initialKind, trade = exampleTrade, network, onCr
   const [target, setTarget] = useState(() =>
     priceAt(getSubnet(readLastNetuid(trade.netuid)).alphaPrice, watcherKinds[initialKind].defaultPct)
   )
-  const initialSide = watcherKinds[initialKind].side
-  const initialMax = initialSide === 'stake' ? wallet.freeTao : (wallet.stakedByNetuid[readLastNetuid(trade.netuid)] ?? 0)
   const userEditedAmount = useRef(false)
-  const [amount, setAmount] = useState(() => formatMax(initialMax))
+  const userEditedTarget = useRef(false)
+  // Staking starts at the size carried from the last page, never the whole balance. Unstaking starts at the full position.
+  const suggested = (orderSide: 'stake' | 'unstake', subnetId: number) =>
+    orderSide === 'stake' ? Math.min(startingAmount(network, trade.amountTao), wallet.freeTao) : (wallet.stakedByNetuid[subnetId] ?? 0)
+  const [amount, setAmount] = useState(() => formatMax(suggested(watcherKinds[initialKind].side, readLastNetuid(trade.netuid))))
   const [slippage, setSlippage] = useState(String(exampleTrade.maxSlippagePct))
   const [executionMode, setExecutionMode] = useState<WatcherExecutionMode>('twap')
   const [confirmation, setConfirmation] = useState('')
@@ -65,9 +67,14 @@ export function CreateWatcher({ initialKind, trade = exampleTrade, network, onCr
 
   useEffect(() => {
     if (loading || userEditedAmount.current) return
-    const maxVal = side === 'stake' ? wallet.freeTao : (wallet.stakedByNetuid[netuid] ?? 0)
-    setAmount(formatMax(maxVal))
-  }, [loading, side, netuid, wallet.freeTao, wallet.stakedByNetuid])
+    setAmount(formatMax(suggested(side, netuid)))
+  }, [loading, network, side, netuid, wallet.freeTao, wallet.stakedByNetuid])
+
+  // Until the user picks a target, keep it a set distance from the live price, which loads after this form.
+  useEffect(() => {
+    if (!userEditedTarget.current) setTarget(priceAt(spot, watcherKinds[kind].defaultPct))
+  }, [spot, kind])
+
   const targetPrice = Number(target)
   const amountTao = Number(amount)
   const maxSlippagePct = Number(slippage)
@@ -77,7 +84,7 @@ export function CreateWatcher({ initialKind, trade = exampleTrade, network, onCr
   const targetError = !(targetPrice > 0)
     ? 'Enter a target price.'
     : !fits(movePct)
-      ? `${label} needs a target ${direction === 'up' ? 'above' : 'below'} spot.`
+      ? `Choose a price ${direction === 'up' ? 'above' : 'below'} the current one.`
       : ''
   const rawStaked = wallet.stakedByNetuid[netuid] ?? 0
   const stakedOnSubnet = rawStaked >= 0.005 ? rawStaked : 0
@@ -105,37 +112,51 @@ export function CreateWatcher({ initialKind, trade = exampleTrade, network, onCr
     const created = await onCreate({ kind, netuid, targetPrice, amountTao, maxSlippagePct, executionMode })
     if (!created) return
     setConfirmation(
-      `${label} watcher (${isInstant ? 'Instant' : 'TWAP'}) on SN${netuid} ${subnet.name} created${network === 'finney' ? ' in dry-run. Nothing will be signed.' : '.'}`
+      `Watching SN${netuid} ${subnet.name}.${network === 'finney' ? ' Mainnet is dry run only, so nothing will be sent.' : ''}`
     )
   }
 
-  return (
-    <Card>
-      <CardHeader title="Create Watcher">
-        <Segmented
-          label="Order type"
-          className="w-full sm:w-auto"
-          value={kind}
-          onChange={(next) => {
-            if (next === kind) return
-            userEditedAmount.current = false
-            setKind(next)
-            const nextSide = watcherKinds[next].side
-            const nextMax = nextSide === 'stake' ? wallet.freeTao : (wallet.stakedByNetuid[netuid] ?? 0)
-            setAmount(formatMax(nextMax))
-            setTarget(priceAt(spot, watcherKinds[next].defaultPct))
-            setConfirmation('')
-          }}
-          options={(Object.keys(watcherKinds) as WatcherKind[]).map((value) => ({
-            value,
-            label: watcherKinds[value].label,
-          }))}
-        />
-      </CardHeader>
+  const changeKind = (next: WatcherKind) => {
+    if (next === kind) return
+    userEditedAmount.current = false
+    userEditedTarget.current = false
+    setKind(next)
+    setAmount(formatMax(suggested(watcherKinds[next].side, netuid)))
+    setTarget(priceAt(spot, watcherKinds[next].defaultPct))
+    setConfirmation('')
+  }
 
-      <form onSubmit={submit} onChange={() => setConfirmation('')}>
-        <div className="grid gap-x-5 gap-y-5 p-4 sm:grid-cols-2 sm:gap-y-6 sm:p-5 lg:grid-cols-[1.15fr_1.35fr_1fr_1fr]">
-          <Field label="Subnet" htmlFor="watcher-subnet">
+  const pickTarget = (pct: number) => {
+    userEditedTarget.current = true
+    setTarget(priceAt(spot, pct))
+    setConfirmation('')
+  }
+
+  return (
+    <Card className="lg:sticky lg:top-20">
+      <form onSubmit={(event) => void submit(event)} onChange={() => setConfirmation('')}>
+        <div className="flex flex-col gap-5 p-4 sm:p-5">
+          <Segmented
+            label="Order type"
+            fill
+            value={kind}
+            onChange={changeKind}
+            options={(Object.keys(watcherKinds) as WatcherKind[]).map((value) => ({
+              value,
+              label: watcherKinds[value].label,
+            }))}
+          />
+
+          <Field
+            label="Subnet"
+            htmlFor="watcher-subnet"
+            aside={
+              <span className="tabular-nums">
+                Now <span className="text-ink">{formatPrice(spot)}</span>{' '}
+                <span className={changeTone(subnet.change24h)}>{formatChange(subnet.change24h)}</span>
+              </span>
+            }
+          >
             <Select
               id="watcher-subnet"
               value={netuid}
@@ -147,7 +168,7 @@ export function CreateWatcher({ initialKind, trade = exampleTrade, network, onCr
                 setTarget(priceAt(getSubnet(next).alphaPrice, pct))
                 if (side === 'unstake') {
                   userEditedAmount.current = false
-                  setAmount(formatMax(wallet.stakedByNetuid[next] ?? 0))
+                  setAmount(formatMax(suggested(side, next)))
                 }
               }}
             >
@@ -157,20 +178,17 @@ export function CreateWatcher({ initialKind, trade = exampleTrade, network, onCr
                 </option>
               ))}
             </Select>
-            <p className="flex min-h-8 flex-wrap items-center gap-x-2 gap-y-0.5 text-[12.5px] text-muted sm:h-8 sm:text-[13px]">
-              Spot
-              <span className="font-mono text-ink">{formatPrice(spot)} TAO</span>
-              <span className={cn('font-mono text-xs', changeTone(subnet.change24h))}>
-                {formatChange(subnet.change24h)}
-              </span>
-            </p>
           </Field>
 
           <Field
             label="Target price"
             htmlFor="watcher-target"
             aside={
-              targetPrice > 0 && <span className="font-mono text-xs text-ink">{formatSigned(movePct, 1)}% from spot</span>
+              targetPrice > 0 && (
+                <span className="tabular-nums">
+                  {Math.abs(movePct).toFixed(1)}% {movePct < 0 ? 'below' : 'above'} now
+                </span>
+              )
             }
           >
             <Input
@@ -182,41 +200,34 @@ export function CreateWatcher({ initialKind, trade = exampleTrade, network, onCr
               value={target}
               aria-invalid={Boolean(targetError)}
               aria-describedby="watcher-target-error"
-              onChange={(event) => setTarget(event.target.value)}
+              onChange={(event) => {
+                userEditedTarget.current = true
+                setTarget(event.target.value)
+              }}
             />
             <div className="grid grid-cols-4 gap-1.5">
-              {QUICK_PCTS.map((pct) => (
-                <button
+              {(direction === 'up' ? [5, 10, 25, 50] : [-5, -10, -25, -50]).map((pct) => (
+                <Button
                   key={pct}
-                  type="button"
-                  disabled={!fits(pct)}
+                  size="sm"
                   aria-pressed={target === priceAt(spot, pct)}
-                  title={fits(pct) ? undefined : `${label} triggers ${direction === 'up' ? 'above' : 'below'} spot`}
-                  onClick={() => {
-                    setTarget(priceAt(spot, pct))
-                    setConfirmation('')
-                  }}
-                  className={cn(
-                    'h-8 rounded-md border font-mono text-xs transition-[background-color,color,border-color] duration-150 ease-out disabled:cursor-not-allowed disabled:opacity-45',
-                    target === priceAt(spot, pct)
-                      ? 'border-line-strong bg-control-hover text-ink'
-                      : 'border-line text-muted enabled:hover:bg-control enabled:hover:text-ink'
-                  )}
+                  className={cn('px-0 text-xs tabular-nums', target === priceAt(spot, pct) && 'bg-control-hover')}
+                  onClick={() => pickTarget(pct)}
                 >
                   {formatSigned(pct, 0)}%
-                </button>
+                </Button>
               ))}
             </div>
             <ErrorText id="watcher-target-error">{targetError}</ErrorText>
           </Field>
 
           <Field
-            label={side === 'stake' ? 'Amount' : 'Amount to unstake'}
+            label={side === 'stake' ? 'Amount to stake' : 'Amount to unstake'}
             htmlFor="watcher-amount"
             aside={
-              side === 'unstake' ? (
-                <span className="font-mono text-xs">{formatTao(stakedOnSubnet)} staked</span>
-              ) : undefined
+              <span className="tabular-nums">
+                {side === 'stake' ? `${formatTao(wallet.freeTao)} free` : `${formatTao(stakedOnSubnet)} staked`}
+              </span>
             }
           >
             <Input
@@ -233,103 +244,73 @@ export function CreateWatcher({ initialKind, trade = exampleTrade, network, onCr
                 setAmount(event.target.value)
               }}
             />
-            <p className="flex min-h-8 flex-wrap items-center gap-x-2 gap-y-0.5 text-[12.5px] text-muted sm:h-8 sm:text-[13px]">
-              {side === 'stake' ? (
-                <>
-                  Free <span className="font-mono text-ink">{formatTao(wallet.freeTao)}</span>
-                </>
-              ) : (
-                <>
-                  Sells{' '}
-                  <span className="font-mono text-ink">
-                    {targetError || amountError ? '0' : Math.round(amountTao / targetPrice).toLocaleString('en-US')} α
-                  </span>{' '}
-                  at target
-                </>
-              )}
-            </p>
             <ErrorText id="watcher-amount-error">{amountError}</ErrorText>
           </Field>
 
-          <Field
-            label="Execution"
-            htmlFor="watcher-slippage"
-            aside={
-              <div className="inline-flex rounded-md border border-line bg-canvas p-0.5 text-[11px]">
-                <button
-                  type="button"
-                  onClick={() => setExecutionMode('twap')}
-                  className={cn(
-                    'rounded px-2 py-0.5 font-medium transition-colors',
-                    !isInstant ? 'bg-control text-ink' : 'text-muted hover:text-ink'
-                  )}
-                >
-                  TWAP
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setExecutionMode('instant')}
-                  className={cn(
-                    'rounded px-2 py-0.5 font-medium transition-colors',
-                    isInstant ? 'bg-control text-ink' : 'text-muted hover:text-ink'
-                  )}
-                >
-                  Instant
-                </button>
-              </div>
-            }
-          >
-            <Input
-              id="watcher-slippage"
-              className={cn('font-mono', slippageError && INVALID, isInstant && 'opacity-50')}
-              suffix="%"
-              inputMode="decimal"
-              autoComplete="off"
-              disabled={isInstant}
-              placeholder={isInstant ? 'Market' : '0.5'}
-              value={isInstant ? '' : slippage}
-              aria-invalid={Boolean(slippageError)}
-              aria-describedby="watcher-slippage-error"
-              onChange={(event) => setSlippage(event.target.value)}
+          <Field label="When it triggers" htmlFor="watcher-slippage">
+            <Segmented<WatcherExecutionMode>
+              label="How to send the order"
+              fill
+              value={executionMode}
+              onChange={(mode) => {
+                setExecutionMode(mode)
+                setConfirmation('')
+              }}
+              options={[
+                { value: 'twap', label: 'Send in slices' },
+                { value: 'instant', label: 'Send at once' },
+              ]}
             />
-            <p className="flex min-h-8 flex-wrap items-center gap-x-2 gap-y-0.5 text-[12.5px] text-muted sm:h-8 sm:text-[13px]">
-              {!quote ? (
-                <>Sent in <span className="font-mono text-ink">-</span> slices</>
-              ) : isInstant ? (
-                <span className="font-mono text-negative">
-                  1 tx · -{quote.instantPct.toFixed(2)}% (-{formatTao(instantLossTao)} loss)
-                </span>
-              ) : (
-                <>
-                  <span>
-                    <span className="font-mono text-ink">{slices}</span> {slices === 1 ? 'slice' : 'slices'}
-                  </span>
-                  {quote.savedTao > 0.005 && (
-                    <span className="font-mono text-positive">· saves +{formatTao(quote.savedTao)}</span>
-                  )}
-                </>
-              )}
-            </p>
+            {!isInstant && (
+              <div className="mt-1 flex items-center justify-between gap-4">
+                <label htmlFor="watcher-slippage" className="text-[13px] text-muted">
+                  Slippage cap per slice
+                </label>
+                <div className="w-24">
+                  <Input
+                    id="watcher-slippage"
+                    className={cn('font-mono', slippageError && INVALID)}
+                    suffix="%"
+                    inputMode="decimal"
+                    autoComplete="off"
+                    value={slippage}
+                    aria-invalid={Boolean(slippageError)}
+                    aria-describedby="watcher-slippage-error"
+                    onChange={(event) => setSlippage(event.target.value)}
+                  />
+                </div>
+              </div>
+            )}
             <ErrorText id="watcher-slippage-error">{slippageError}</ErrorText>
           </Field>
         </div>
 
-        <div className="flex flex-col gap-3.5 border-t border-line px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-5">
-          <p className="text-sm text-muted" aria-live="polite">
+        <div className="border-t border-line p-4 sm:p-5">
+          <p className="mb-4 text-pretty text-sm leading-relaxed text-muted" aria-live="polite">
             {confirmation ? (
-              <span className="text-positive">{confirmation}</span>
-            ) : invalid ? (
-              'Check the fields marked in red to create this watcher.'
+              <span className="text-ink">{confirmation}</span>
+            ) : !quote ? (
+              'Fix the fields marked in red to create this watcher.'
+            ) : isInstant ? (
+              <>
+                Sent at once, it would lose about{' '}
+                <span className={cn('whitespace-nowrap tabular-nums', quote.slices > 1 ? 'text-negative' : 'text-ink')}>
+                  {formatTao(instantLossTao)}
+                </span>{' '}
+                to slippage.
+              </>
             ) : (
               <>
-                When <span className="text-ink">SN{netuid}</span> {direction === 'up' ? 'rises' : 'falls'} to{' '}
-                <span className="font-mono text-[13px] text-ink">{formatPrice(targetPrice)}</span>, {side}{' '}
-                <span className="font-mono text-[13px] text-ink">{formatTao(amountTao)}</span>.
+                Sent in {slices} {slices === 1 ? 'slice' : 'slices'}, it would lose about{' '}
+                <span className={cn('whitespace-nowrap tabular-nums', slices > 1 ? 'text-positive' : 'text-ink')}>
+                  {formatTao((amountTao * quote.twapPct) / 100)}
+                </span>{' '}
+                to slippage{slices > 1 && <> instead of <span className="whitespace-nowrap tabular-nums text-negative">{formatTao(instantLossTao)}</span></>}.
               </>
             )}
           </p>
-          <Button type="submit" variant="primary" disabled={invalid} className="w-full sm:w-auto">
-            Create Watcher
+          <Button type="submit" variant="primary" disabled={invalid} className="h-10 w-full">
+            Create watcher
           </Button>
         </div>
       </form>
@@ -339,14 +320,13 @@ export function CreateWatcher({ initialKind, trade = exampleTrade, network, onCr
 
 function ErrorText({ id, children }: { id: string; children: string }) {
   return (
-    <p id={id} className={cn('text-xs text-negative', !children && 'hidden')}>
+    <p id={id} className={cn('text-[13px] text-negative', !children && 'hidden')}>
       {children}
     </p>
   )
 }
 
 const INVALID = 'border-negative hover:border-negative focus:border-negative'
-const QUICK_PCTS = [-10, -5, 10, 25]
 
 function priceAt(spot: number, pct: number) {
   return formatPrice(spot * (1 + pct / 100))

@@ -1,6 +1,7 @@
 import React from 'react'
 
 import { cn } from '../../lib/cn'
+import { hasSaving } from '../../lib/trade'
 
 type Props = {
   /** positive: savings, live. negative: losses, failures. neutral: everything else. */
@@ -29,7 +30,7 @@ export function Pill({ tone = 'neutral', dot, className, children }: Props) {
 /** Green "Save 3.7%". Takes the savedPct of a quote. */
 export function SavePill({ pct, className }: { pct: number; className?: string }) {
   return (
-    <Pill tone={pct >= 0.05 ? 'positive' : 'neutral'} className={className}>
+    <Pill tone={hasSaving(pct) ? 'positive' : 'neutral'} className={className}>
       Save {pct.toFixed(1)}%
     </Pill>
   )

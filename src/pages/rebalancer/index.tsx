@@ -2,17 +2,19 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 
 import { AppShell } from '../../components/layout/AppShell'
 import { Button } from '../../components/ui/Button'
-import { Card } from '../../components/ui/Card'
+import { EmptyState, Section } from '../../components/ui/Section'
 import { useTaoRoute } from '../../context/TaoRouteContext'
 import type { TargetWeight } from '../../data/mockData'
+import { formatTao } from '../../lib/format'
 import type { AppScreenProps } from '../../types/routes'
 import { AllocationPanel } from './components/AllocationPanel'
-import { DriftChart } from './components/DriftChart'
-import { RebalancePlan } from './components/RebalancePlan'
+import { ChangeList } from './components/ChangeList'
+import { PlanActions } from './components/PlanActions'
 import {
   DEFAULT_REBALANCE_SLIPPAGE_PCT,
   buildDrift,
   buildPlan,
+  sameTargets,
   targetsFromHoldings,
   topLiquidity,
   totalPct,
@@ -60,29 +62,31 @@ export default function Rebalancer(props: Props) {
 
   const drift = buildDrift(targets, wallet.stakedByNetuid, wallet.stakedTao)
 
+  // Untouched targets are the current weights rounded to whole percents. Rounding is not a reason to trade.
+  const steps = sameTargets(targets, currentTargets) ? [] : buildPlan(drift, wallet.stakedTao, subnets)
+  const cost = steps.reduce((sum, step) => sum + step.costTao, 0)
+  const saved = steps.reduce((sum, step) => sum + step.savedTao, 0)
+
+  const run = async (dryRun: boolean) => {
+    const job = await submitRebalance({
+      targets,
+      maxSlippagePct: DEFAULT_REBALANCE_SLIPPAGE_PCT,
+      intervalBlocks: 25,
+      dryRun,
+    })
+    if (job) setStatus(dryRun ? 'dry-run' : 'queued')
+  }
+
   return (
     <AppShell
       route="/app/rebalancer"
-      title="Basket Rebalancer"
-      description="Set target weights and move your staked TAO between subnets to match them."
+      title="Rebalancer"
+      description="Choose how your stake should be split. Lexeme works out the trades that get you there."
       network={network}
       onNetworkChange={onNetworkChange}
       onNavigate={onNavigate}
     >
-      {!hasStake && (
-        <Card className="mb-5 flex flex-wrap items-center justify-between gap-4 px-5 py-4">
-          <div>
-            <p className="text-sm font-medium text-ink">No staked positions yet</p>
-            <p className="mt-0.5 text-xs text-muted">
-              Stake TAO into subnets via the TWAP Router first to build positions and unlock rebalancing.
-            </p>
-          </div>
-          <Button size="sm" variant="primary" onClick={() => onNavigate?.('/app/twap')}>
-            Stake via TWAP
-          </Button>
-        </Card>
-      )}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[360px_minmax(0,1fr)] xl:grid-cols-[420px_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 items-start gap-x-16 gap-y-12 lg:grid-cols-[360px_minmax(0,1fr)]">
         <AllocationPanel
           targets={targets}
           currentTargets={currentTargets}
@@ -91,37 +95,81 @@ export default function Rebalancer(props: Props) {
             setTargets(next)
             setStatus('draft')
           }}
-        />
-        <DriftChart rows={drift} />
-        <RebalancePlan
-          className="lg:col-span-2"
-          steps={buildPlan(drift, wallet.stakedTao, subnets)}
-          total={totalPct(targets)}
-          hasStake={hasStake}
-          status={status}
-          network={network}
-          onDryRun={() => {
-            void submitRebalance({
-              targets,
-              maxSlippagePct: DEFAULT_REBALANCE_SLIPPAGE_PCT,
-              intervalBlocks: 25,
-              dryRun: true,
-            }).then((job) => job && setStatus('dry-run'))
-          }}
-          onExecute={() => {
-            void submitRebalance({
-              targets,
-              maxSlippagePct: DEFAULT_REBALANCE_SLIPPAGE_PCT,
-              intervalBlocks: 25,
-              dryRun: false,
-            }).then((job) => job && setStatus('queued'))
-          }}
-          onUseTestnet={() => onNetworkChange?.('testnet')}
-          onViewJobs={() => onNavigate?.('/app/jobs')}
-        />
+        >
+          <PlanActions
+            stepCount={steps.length}
+            total={totalPct(targets)}
+            hasStake={hasStake}
+            status={status}
+            network={network}
+            onDryRun={() => void run(true)}
+            onExecute={() => void run(false)}
+            onUseTestnet={() => onNetworkChange?.('testnet')}
+            onViewJobs={() => onNavigate?.('/app/jobs')}
+          />
+        </AllocationPanel>
+
+        <Section
+          title="What will change"
+          aside={
+            hasStake && (
+              <span className="flex gap-5" aria-hidden="true">
+                <Key className="border border-white/60">Now</Key>
+                <Key className="bg-accent">Target</Key>
+              </span>
+            )
+          }
+        >
+          {hasStake ? (
+            <>
+              <div className="mt-2">
+                <ChangeList rows={drift} steps={steps} />
+              </div>
+              <p className="border-t border-line pt-5 text-pretty text-[15px] leading-relaxed text-muted">
+                {steps.length === 0 ? (
+                  'Move a target to see the trades it takes.'
+                ) : (
+                  <>
+                    Costs about <Figure>{formatTao(cost)}</Figure> in slippage
+                    {saved >= 0.005 && (
+                      <>
+                        , <Figure className="text-positive">{formatTao(saved)}</Figure> less than trading all at once
+                      </>
+                    )}
+                    . Each slice stays under {DEFAULT_REBALANCE_SLIPPAGE_PCT}%.
+                  </>
+                )}
+              </p>
+            </>
+          ) : (
+            <EmptyState
+              title="No stake to rebalance yet"
+              action={
+                <Button variant="primary" onClick={() => onNavigate?.('/app/twap', { side: 'stake' })}>
+                  Stake TAO
+                </Button>
+              }
+            >
+              Stake into one or more subnets first. Then come back to shift the balance between them.
+            </EmptyState>
+          )}
+        </Section>
       </div>
     </AppShell>
   )
+}
+
+function Key({ className, children }: { className: string; children: React.ReactNode }) {
+  return (
+    <span className="inline-flex items-center gap-2">
+      <span className={`size-2 rounded-full ${className}`} />
+      {children}
+    </span>
+  )
+}
+
+function Figure({ children, className = 'text-ink' }: { children: React.ReactNode; className?: string }) {
+  return <span className={`whitespace-nowrap tabular-nums ${className}`}>{children}</span>
 }
 
 export const args = {

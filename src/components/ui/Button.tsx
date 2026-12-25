@@ -30,7 +30,7 @@ const variants = {
   primary: 'bg-ink text-canvas hover:bg-ink/85',
   secondary: 'bg-control text-ink hover:bg-control-hover',
   ghost: 'text-muted hover:bg-control hover:text-ink',
-  danger: 'bg-negative-soft text-negative hover:bg-negative/20',
+  danger: 'text-negative hover:bg-negative-soft',
 }
 
 const sizes = {

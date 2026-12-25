@@ -3,11 +3,10 @@ import React, { useEffect, useRef, useState } from 'react'
 import { AppShell } from '../../components/layout/AppShell'
 import { useTaoRoute } from '../../context/TaoRouteContext'
 import { quoteTrade } from '../../lib/trade'
-import { exampleTrade, subnets as fallbackSubnets, twapDefaults } from '../../data/mockData'
+import { exampleTrade, startingAmount, subnets as fallbackSubnets, twapDefaults } from '../../data/mockData'
 import type { AppScreenProps } from '../../types/routes'
-import { ComparisonCard } from './components/ComparisonCard'
 import { OrderBuilder } from './components/OrderBuilder'
-import { ScheduleCard } from './components/ScheduleCard'
+import { OrderOutcome } from './components/OrderOutcome'
 import { buildSchedule } from './components/schedule'
 import type { Order, OrderState } from './components/types'
 
@@ -44,14 +43,17 @@ export default function TwapRouter(props: Props) {
   const [status, setStatus] = useState(state as OrderState)
   const initialNetuid = subnetFromUrl() ?? readLastNetuid() ?? trade?.netuid ?? exampleTrade.netuid
   const initialSide = (trade?.side ?? side) as Order['side']
-  const initialMax =
-    initialSide === 'stake' ? wallet.freeTao : (wallet.stakedByNetuid[initialNetuid] ?? 0)
+  // Staking starts at the size carried from the last page, never the whole balance. Unstaking starts at the full position.
+  const suggested = (orderSide: Order['side'], netuid: number) =>
+    orderSide === 'stake'
+      ? Math.min(startingAmount(network, trade?.amountTao), wallet.freeTao)
+      : (wallet.stakedByNetuid[netuid] ?? 0)
   const userEditedAmount = useRef(false)
 
   const [order, setOrder] = useState<Order>(() => ({
     side: initialSide,
     netuid: initialNetuid,
-    amount: formatMax(initialMax),
+    amount: formatMax(suggested(initialSide, initialNetuid)),
     maxSlippagePct: exampleTrade.maxSlippagePct,
     ...twapDefaults,
   }))
@@ -69,9 +71,8 @@ export default function TwapRouter(props: Props) {
   // Sync default amount to live max balance once wallet loads (unless user manually edited it)
   useEffect(() => {
     if (loading || userEditedAmount.current) return
-    const maxVal = order.side === 'stake' ? wallet.freeTao : (wallet.stakedByNetuid[order.netuid] ?? 0)
-    setOrder((current) => ({ ...current, amount: formatMax(maxVal) }))
-  }, [loading, wallet.freeTao, wallet.stakedByNetuid, order.side, order.netuid])
+    setOrder((current) => ({ ...current, amount: formatMax(suggested(current.side, current.netuid)) }))
+  }, [loading, network, wallet.freeTao, wallet.stakedByNetuid, order.side, order.netuid])
 
   // A dry-run on one network says nothing about the other.
   useEffect(() => {
@@ -103,12 +104,12 @@ export default function TwapRouter(props: Props) {
     <AppShell
       route="/app/twap"
       title="TWAP Router"
-      description="Split one large order into slices that each stay under your slippage cap."
+      description="Split one large order into slices, so each one stays under your slippage cap."
       network={network}
       onNetworkChange={onNetworkChange}
       onNavigate={onNavigate}
     >
-      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[360px_minmax(0,1fr)] xl:grid-cols-[400px_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 items-start gap-x-16 gap-y-12 lg:grid-cols-[360px_minmax(0,1fr)]">
         <OrderBuilder
           order={order}
           amountTao={amountTao}
@@ -123,15 +124,14 @@ export default function TwapRouter(props: Props) {
             if ('side' in change && change.side) {
               if (change.side === order.side) return
               userEditedAmount.current = false
-              const nextMax =
-                change.side === 'stake' ? wallet.freeTao : (wallet.stakedByNetuid[change.netuid ?? order.netuid] ?? 0)
-              setOrder((current) => ({ ...current, ...change, amount: formatMax(nextMax) }))
+              const amount = formatMax(suggested(change.side, change.netuid ?? order.netuid))
+              setOrder((current) => ({ ...current, ...change, amount }))
             } else if ('netuid' in change && change.netuid !== undefined) {
               saveLastNetuid(change.netuid)
               if (order.side === 'unstake') {
                 userEditedAmount.current = false
-                const nextMax = wallet.stakedByNetuid[change.netuid] ?? 0
-                setOrder((current) => ({ ...current, ...change, amount: formatMax(nextMax) }))
+                const amount = formatMax(suggested('unstake', change.netuid))
+                setOrder((current) => ({ ...current, ...change, amount }))
               } else {
                 setOrder((current) => ({ ...current, ...change }))
               }
@@ -146,13 +146,13 @@ export default function TwapRouter(props: Props) {
           onViewJobs={() => onNavigate?.('/app/jobs')}
         />
         <div className="grid min-w-0 grid-cols-1 gap-5">
-          <ComparisonCard
+          <OrderOutcome
             quote={quote}
             amountTao={amountTao}
+            liquidityTao={activePool.liquidityTao}
+            order={order}
             slices={slices}
-            maxSlippagePct={order.maxSlippagePct}
           />
-          <ScheduleCard quote={quote} slices={slices} intervalBlocks={order.intervalBlocks} />
         </div>
       </div>
     </AppShell>

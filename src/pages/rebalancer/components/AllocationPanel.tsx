@@ -3,8 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { Plus } from 'lucide-react'
 
 import { Button } from '../../../components/ui/Button'
-import { Card, CardHeader } from '../../../components/ui/Card'
-import { Pill } from '../../../components/ui/Pill'
+import { Card } from '../../../components/ui/Card'
 import { SubnetName } from '../../../components/ui/SubnetName'
 import { useTaoRoute } from '../../../context/TaoRouteContext'
 import { cn } from '../../../lib/cn'
@@ -16,10 +15,13 @@ export function AllocationPanel({
   targets,
   currentTargets,
   onChange,
+  children,
 }: {
   targets: TargetWeight[]
   currentTargets: TargetWeight[]
   onChange: (targets: TargetWeight[]) => void
+  /** Actions for the plan these targets produce. */
+  children?: React.ReactNode
 }) {
   const { subnets } = useTaoRoute()
   const [adding, setAdding] = useState(false)
@@ -43,19 +45,20 @@ export function AllocationPanel({
   }, [adding])
   const available = subnets.filter(({ netuid }) => !targets.some((target) => target.netuid === netuid))
   const presets = [
-    { label: 'Equal Weight', targets: equalWeight(targets) },
-    { label: 'Top 3 Liquidity', targets: topLiquidity(subnets) },
+    { label: 'Equal', targets: equalWeight(targets) },
+    { label: 'Deepest 3 pools', targets: topLiquidity(subnets) },
   ]
 
   return (
-    <Card className="flex flex-col overflow-visible">
-      <CardHeader title="Target Allocation">
-        <span role="status">
-          <Pill tone={total === 100 ? 'positive' : 'negative'}>Total: {total}%</Pill>
+    <Card className="overflow-visible lg:sticky lg:top-20">
+      <div className="flex items-baseline justify-between gap-4 px-4 pt-4 text-[15px] font-medium sm:px-5 sm:pt-5">
+        <h2>Target weights</h2>
+        <span role="status" className={cn('tabular-nums', total === 100 ? 'text-muted' : 'text-negative')}>
+          {total}%
         </span>
-      </CardHeader>
+      </div>
 
-      <div className="flex flex-wrap items-center gap-2 px-4 pt-4 sm:px-5">
+      <div className="flex flex-wrap items-center gap-1.5 px-4 pt-4 sm:px-5">
         {presets.map((preset) => {
           const active = sameTargets(targets, preset.targets)
           return (
@@ -72,13 +75,13 @@ export function AllocationPanel({
           )
         })}
         {currentTargets.length > 0 && !sameTargets(targets, currentTargets) && (
-          <Button size="sm" variant="ghost" className="ml-auto" onClick={() => onChange(currentTargets)}>
-            Match Current
+          <Button size="sm" variant="ghost" onClick={() => onChange(currentTargets)}>
+            Reset
           </Button>
         )}
       </div>
 
-      <ul className="flex flex-col gap-4 px-4 py-4 sm:px-5 sm:py-5">
+      <ul className="flex flex-col gap-3 px-4 py-5 sm:px-5">
         {targets.map((target) => (
           <li key={target.netuid}>
             <TargetSlider
@@ -91,7 +94,7 @@ export function AllocationPanel({
         ))}
       </ul>
 
-      <div className="mt-auto border-t border-line px-4 py-4 sm:px-5">
+      <div className="px-4 pb-5 sm:px-5">
         {total !== 100 && (
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2 text-[13px] text-negative">
             <span>
@@ -110,7 +113,7 @@ export function AllocationPanel({
             onClick={() => setAdding(!adding)}
           >
             <Plus className="size-4" aria-hidden="true" />
-            Add Subnet
+            Add a subnet
           </Button>
           <AnimatePresence>
             {adding && available.length > 0 && (
@@ -123,7 +126,6 @@ export function AllocationPanel({
                 transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
                 className="absolute bottom-full left-0 right-0 z-30 mb-2 max-h-56 overflow-y-auto rounded-xl border border-line-strong bg-card p-2.5 shadow-2xl"
               >
-                <p className="mb-2 px-1 text-[11px] font-medium text-muted">Select a subnet to add</p>
                 <div className="flex flex-wrap gap-1.5">
                   {available.map(({ netuid }) => (
                     <button
@@ -144,6 +146,7 @@ export function AllocationPanel({
           </AnimatePresence>
         </div>
       </div>
+      {children}
     </Card>
   )
 }

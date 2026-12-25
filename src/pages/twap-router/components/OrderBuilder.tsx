@@ -2,14 +2,13 @@ import React from 'react'
 import { ArrowRight } from 'lucide-react'
 
 import { Button } from '../../../components/ui/Button'
-import { Card, CardHeader } from '../../../components/ui/Card'
+import { Card } from '../../../components/ui/Card'
 import { Field, Input, Select } from '../../../components/ui/Field'
 import { Segmented } from '../../../components/ui/Segmented'
 import { useTaoRoute } from '../../../context/TaoRouteContext'
-import { formatTao } from '../../../lib/format'
+import { Range } from '../../../components/ui/Range'
+import { blocksToMinutes, formatMinutes, formatTao } from '../../../lib/format'
 import { twapIntervals, type NetworkId } from '../../../data/mockData'
-import { formatBlockTime } from './schedule'
-import { SlippageSlider } from './SlippageSlider'
 import { Toggle } from './Toggle'
 import type { Order, OrderState } from './types'
 
@@ -49,7 +48,6 @@ export function OrderBuilder({
 
   return (
     <Card className="lg:sticky lg:top-20">
-      <CardHeader title="Order Builder" />
       <div className="flex flex-col gap-4 p-4 sm:gap-5 sm:p-5">
         <Segmented
           label="Order side"
@@ -80,7 +78,7 @@ export function OrderBuilder({
           label="Amount"
           htmlFor="twap-amount"
           aside={
-            <span className="font-mono text-xs">
+            <span className="font-mono">
               {formatTao(availableTao)} {staking ? 'free' : 'staked'}
             </span>
           }
@@ -99,7 +97,7 @@ export function OrderBuilder({
             onChange={(event) => onChange({ amount: event.target.value })}
             className="h-12 font-mono text-lg [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
           />
-          <div className="grid grid-cols-4 gap-2">
+          <div className="grid grid-cols-4 gap-1.5">
             {[25, 50, 75, 100].map((share) => (
               <Button
                 key={share}
@@ -108,7 +106,7 @@ export function OrderBuilder({
                 className="px-0 font-mono text-xs"
                 onClick={() => onChange({ amount: String(Number(((availableTao * share) / 100).toFixed(2))) })}
               >
-                {share === 100 ? 'MAX' : `${share}%`}
+                {share === 100 ? 'Max' : `${share}%`}
               </Button>
             ))}
           </div>
@@ -124,18 +122,22 @@ export function OrderBuilder({
         </Field>
 
         <Field
-          label="Max Slippage"
+          label="Slippage cap per slice"
           htmlFor="twap-slippage"
           aside={<span className="font-mono text-sm text-ink">{order.maxSlippagePct.toFixed(1)}%</span>}
         >
-          <SlippageSlider
+          <Range
             id="twap-slippage"
+            min={0.2}
+            max={2}
+            step={0.1}
             value={order.maxSlippagePct}
-            onChange={(maxSlippagePct) => onChange({ maxSlippagePct })}
+            aria-valuetext={`${order.maxSlippagePct.toFixed(1)}%`}
+            onChange={(event) => onChange({ maxSlippagePct: Number(event.target.value) })}
           />
         </Field>
 
-        <Field label="Block Interval" htmlFor="twap-interval">
+        <Field label="Time between slices" htmlFor="twap-interval">
           <Select
             id="twap-interval"
             value={order.intervalBlocks}
@@ -143,15 +145,15 @@ export function OrderBuilder({
           >
             {twapIntervals.map((blocks) => (
               <option key={blocks} value={blocks}>
-                Every {blocks} blocks (~{formatBlockTime(blocks)})
+                Every {blocks} blocks (about {formatMinutes(blocksToMinutes(blocks))})
               </option>
             ))}
           </Select>
         </Field>
 
         <Toggle
-          label="Auto-Pause"
-          description={`Hold any slice that would pass ${order.maxSlippagePct.toFixed(1)}%.`}
+          label="Pause if slippage rises"
+          description={`Stops before any slice that would pass ${order.maxSlippagePct.toFixed(1)}%.`}
           checked={order.autoPause}
           onChange={(autoPause) => onChange({ autoPause })}
         />
@@ -160,7 +162,7 @@ export function OrderBuilder({
       <div className="border-t border-line p-4 sm:p-5">
         <div className="grid grid-cols-2 gap-2">
           <Button className="h-10 px-2 text-[13px] sm:text-sm" disabled={!ready} onClick={onDryRun}>
-            Dry-Run Preview
+            Dry run
           </Button>
           <Button
             variant="primary"
@@ -168,29 +170,29 @@ export function OrderBuilder({
             disabled={!ready || dryRunOnly || status === 'started'}
             onClick={onStart}
           >
-            {status === 'started' ? 'TWAP Started' : 'Start TWAP'}
+            {status === 'started' ? 'TWAP started' : 'Start TWAP'}
           </Button>
         </div>
         <div role="status" className="mt-3 text-[13px] leading-5 text-muted">
           {status === 'started' ? (
             <>
-              <span className="text-positive">TWAP started with {sliceCount} {sliceCount === 1 ? 'slice' : 'slices'}.</span>{' '}
+              <span className="text-ink">TWAP started with {sliceCount} {sliceCount === 1 ? 'slice' : 'slices'}.</span>{' '}
               <TextButton onClick={onViewJobs}>
-                View in Jobs & Logs <ArrowRight className="size-3.5" aria-hidden="true" />
+                View it in Jobs <ArrowRight className="size-3.5" aria-hidden="true" />
               </TextButton>
             </>
           ) : status === 'dry-run' ? (
             <>
-              <span className="text-positive">Dry-run passed.</span> All {sliceCount} slices stay under{' '}
+              <span className="text-ink">Dry run passed.</span> All {sliceCount} slices stay under{' '}
               {order.maxSlippagePct.toFixed(1)}%. Nothing was signed.
             </>
           ) : dryRunOnly ? (
             <>
-              Finney Mainnet is dry-run only.{' '}
+              Mainnet is dry run only.{' '}
               <TextButton onClick={onUseTestnet}>Switch to Testnet</TextButton>
             </>
           ) : (
-            'Each slice is signed locally with your own key.'
+            'A dry run checks every slice against live prices without sending anything.'
           )}
         </div>
       </div>

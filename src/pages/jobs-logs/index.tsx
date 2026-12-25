@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react'
 
 import { AppShell } from '../../components/layout/AppShell'
 import { Button } from '../../components/ui/Button'
+import { EmptyState } from '../../components/ui/Section'
 import { Segmented } from '../../components/ui/Segmented'
 import { useTaoRoute } from '../../context/TaoRouteContext'
 import type { JobStatus } from '../../data/mockData'
@@ -26,6 +27,8 @@ export default function JobsLogs(props: Props) {
   const active = count('running') + count('paused')
   const visible = jobs.filter((job) => filter === 'all' || job.status === filter)
 
+  const label = filters.find((option) => option.value === filter)?.label ?? ''
+
   const setStatus = (id: string, status: JobStatus) => {
     void updateJobStatus(id, status)
   }
@@ -33,8 +36,8 @@ export default function JobsLogs(props: Props) {
   return (
     <AppShell
       route="/app/jobs"
-      title="Jobs & Logs"
-      description={`${active} active ${active === 1 ? 'job' : 'jobs'}. Expand any job to inspect slice fills and execution logs.`}
+      title="Jobs"
+      description={active > 0 ? `${active} active. Open a job to see each slice it has sent.` : 'Everything Lexeme has traded or simulated for this wallet. Open a job to see its slices.'}
       network={network}
       onNetworkChange={onNetworkChange}
       onNavigate={onNavigate}
@@ -57,7 +60,7 @@ export default function JobsLogs(props: Props) {
       }
     >
       {visible.length > 0 ? (
-        <ul className="flex flex-col gap-3">
+        <ul className="divide-y divide-line border-y border-line">
           {visible.map((job) => (
             <JobRow
               key={job.id}
@@ -69,16 +72,22 @@ export default function JobsLogs(props: Props) {
           ))}
         </ul>
       ) : (
-        <div className="flex flex-col items-center gap-4 rounded-2xl border border-line bg-card px-6 py-16 text-center">
-          <p className="text-sm text-muted">
-            No {filters.find((option) => option.value === filter)?.label.toLowerCase()} jobs right now.
-          </p>
-          {filter !== 'all' && (
-            <Button size="sm" onClick={() => setFilter('all')}>
-              Show all jobs
-            </Button>
-          )}
-        </div>
+        <EmptyState
+          title={filter === 'all' ? 'No jobs yet' : `No ${label.toLowerCase()} jobs`}
+          action={
+            filter === 'all' ? (
+              <Button variant="primary" onClick={() => onNavigate?.('/app/twap')}>
+                Start a TWAP
+              </Button>
+            ) : (
+              <Button onClick={() => setFilter('all')}>Show all jobs</Button>
+            )
+          }
+        >
+          {filter === 'all'
+            ? 'Every order you run or simulate is recorded here, slice by slice.'
+            : 'Jobs move between these lists as their status changes.'}
+        </EmptyState>
       )}
     </AppShell>
   )
@@ -97,5 +106,5 @@ const filters: { value: Filter; label: string }[] = [
   { value: 'running', label: 'Running' },
   { value: 'paused', label: 'Paused' },
   { value: 'completed', label: 'Completed' },
-  { value: 'dry-run', label: 'Dry-Run' },
+  { value: 'dry-run', label: 'Dry run' },
 ]

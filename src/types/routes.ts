@@ -16,7 +16,7 @@ export const appPages: { route: AppRoute; label: string }[] = [
   { route: '/app/limits', label: 'Limit Orders' },
   { route: '/app/rebalancer', label: 'Rebalancer' },
   { route: '/app/portfolio', label: 'Portfolio' },
-  { route: '/app/jobs', label: 'Jobs & Logs' },
+  { route: '/app/jobs', label: 'Jobs' },
 ]
 
 /** The subnet and size being worked on; it follows the user between pages. */

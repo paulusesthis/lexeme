@@ -3,14 +3,13 @@ import { Search } from 'lucide-react'
 
 import { AppShell } from '../../components/layout/AppShell'
 import { Button } from '../../components/ui/Button'
-import { Card } from '../../components/ui/Card'
 import { Input } from '../../components/ui/Field'
+import { EmptyState } from '../../components/ui/Section'
 import { useTaoRoute } from '../../context/TaoRouteContext'
 import { formatBlock } from '../../lib/format'
 import { quoteTrade } from '../../lib/trade'
-import { exampleTrade } from '../../data/mockData'
+import { startingAmount } from '../../data/mockData'
 import type { AppScreenProps } from '../../types/routes'
-import { PoolList } from './components/PoolList'
 import { PoolTable } from './components/PoolTable'
 
 type Props = AppScreenProps & Partial<typeof args>
@@ -20,7 +19,9 @@ export default function PoolExplorer(props: Props) {
   const { network, onNetworkChange, onNavigate, trade, search } = { ...args, ...props }
   const { loading, subnets, currentBlock, chainConnected, backendOnline } = useTaoRoute()
   const [query, setQuery] = useState(search)
-  const [size, setSize] = useState(String(trade?.amountTao ?? exampleTrade.amountTao))
+  // Null until the user types a size, so the example can follow the network.
+  const [typedSize, setTypedSize] = useState<string | null>(null)
+  const size = typedSize ?? String(startingAmount(network ?? 'testnet', trade?.amountTao))
 
   useEffect(() => setQuery(search), [search])
 
@@ -36,17 +37,17 @@ export default function PoolExplorer(props: Props) {
     <AppShell
       route="/app/pools"
       title="Pool Explorer"
-      description="See what a trade costs in each subnet pool, sent at once or sliced as a TWAP."
+      description="Compare what a trade costs in each subnet pool, sent at once or in slices."
       network={network}
       onNetworkChange={onNetworkChange}
       onNavigate={onNavigate}
     >
-      <div className="mb-4 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-        <div className="relative md:w-80">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="relative sm:w-72">
           <Input
             type="search"
             aria-label="Search subnets"
-            placeholder="Search by name or SN number"
+            placeholder="Search by name or number"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             className="pl-9"
@@ -57,10 +58,10 @@ export default function PoolExplorer(props: Props) {
           />
         </div>
         <div className="flex items-center justify-between gap-3">
-          <label htmlFor="trade-size" className="whitespace-nowrap text-[13px] text-muted">
-            Test Trade Size (TAO)
+          <label htmlFor="trade-size" className="whitespace-nowrap text-sm text-muted">
+            Cost of staking
           </label>
-          <div className="w-36">
+          <div className="w-32">
             <Input
               id="trade-size"
               inputMode="decimal"
@@ -68,52 +69,33 @@ export default function PoolExplorer(props: Props) {
               placeholder="0"
               suffix="TAO"
               value={size}
-              onChange={(event) => setSize(event.target.value.replace(/[^\d.]/g, ''))}
+              onChange={(event) => setTypedSize(event.target.value.replace(/[^\d.]/g, ''))}
               className="font-mono"
             />
           </div>
         </div>
       </div>
 
-      <Card>
-        <div className="flex min-h-13 flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-line px-4 py-3 sm:h-14 sm:px-5 sm:py-0">
-          <div className="flex min-w-0 items-center gap-2">
-            <h2 className="text-[14px] font-semibold sm:text-[15px]">Subnet Pools</h2>
-            {backendOnline && (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-raised px-2 py-0.5 font-mono text-[10.5px] text-muted sm:px-2.5 sm:text-[11px]">
-                <span
-                  className={`size-1.5 rounded-full ${chainConnected ? 'bg-[#60a5fa]' : 'bg-line-strong'}`}
-                  aria-hidden="true"
-                />
-                {chainConnected ? (
-                  <>
-                    <span>Live RPC</span>
-                    <span className="hidden sm:inline">· {formatBlock(currentBlock)}</span>
-                  </>
-                ) : (
-                  'Cached'
-                )}
-              </span>
-            )}
-          </div>
-          <span className="whitespace-nowrap font-mono text-xs text-muted" aria-live="polite">
-            {pools.length} of {subnets.length}
-          </span>
-        </div>
+      <div className="mt-5">
         {pools.length > 0 ? (
-          <>
-            <PoolTable pools={pools} onRoute={routeTwap} className="hidden lg:block" />
-            <PoolList pools={pools} onRoute={routeTwap} className="lg:hidden" />
-          </>
+          <PoolTable pools={pools} amountTao={amountTao} onTrade={routeTwap} flush />
+        ) : loading || subnets.length === 0 ? (
+          <LoadingRows />
         ) : (
-          <div className="flex flex-col items-center gap-4 px-5 py-16 text-center">
-            <p className="max-w-full break-words text-sm text-muted">No pools match “{query.trim()}”.</p>
-            <Button size="sm" onClick={() => setQuery('')}>
-              Clear search
-            </Button>
-          </div>
+          <EmptyState title="No matching subnets" action={<Button onClick={() => setQuery('')}>Clear search</Button>}>
+            Nothing here is called “{query.trim()}”. Try part of a name, or a subnet number such as 64.
+          </EmptyState>
         )}
-      </Card>
+      </div>
+
+      {pools.length > 0 && (
+        <p className="mt-5 text-[13px] leading-relaxed text-faint" aria-live="polite">
+          {pools.length === subnets.length ? `${subnets.length} subnets` : `${pools.length} of ${subnets.length} subnets`}.
+          Amounts are in TAO.{' '}
+          {backendOnline && chainConnected ? `Live at block ${formatBlock(currentBlock)}.` : 'Prices are not live.'} Net APY
+          is a subnet’s average after validator take.
+        </p>
+      )}
     </AppShell>
   )
 }
@@ -124,6 +106,19 @@ export const args = {
 
 export const argTypes = {
   search: { control: 'text' },
+}
+
+function LoadingRows() {
+  return (
+    <div className="divide-y divide-line border-t border-line" aria-label="Loading pools">
+      {Array.from({ length: 8 }, (_, i) => (
+        <div key={i} className="flex h-14 items-center justify-between">
+          <span className="h-3.5 w-28 animate-pulse rounded bg-white/[0.07]" />
+          <span className="h-3.5 w-16 animate-pulse rounded bg-white/[0.07]" />
+        </div>
+      ))}
+    </div>
+  )
 }
 
 /** Every typed word must appear, so "sn64", "64" and "sn64 chutes" all find Chutes. */

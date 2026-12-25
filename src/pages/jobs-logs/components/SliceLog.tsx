@@ -1,10 +1,10 @@
 import React, { useState } from 'react'
-import { AlertTriangle, ArrowUpRight, Layers } from 'lucide-react'
+import { AlertTriangle, ArrowUpRight } from 'lucide-react'
 
 import { Button } from '../../../components/ui/Button'
 import { Table, Td, Th, Tr } from '../../../components/ui/Table'
 import { useTaoRoute } from '../../../context/TaoRouteContext'
-import { formatBlock, formatTao } from '../../../lib/format'
+import { formatBlock, formatPrice, formatTao } from '../../../lib/format'
 import { blockSeconds, type Job, type JobSlice } from '../../../data/mockData'
 
 import { CopyHash } from './CopyHash'
@@ -25,45 +25,36 @@ export function SliceLog({ job }: { job: Job }) {
   return (
     <section
       aria-label={`Slice execution log for ${job.label}`}
-      className="border-t border-line/80 bg-canvas/75 px-4 py-4 sm:px-5"
+      className="pb-8 sm:pl-8"
     >
-      {/* Top header + status callout */}
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2 text-xs font-semibold text-ink">
-          <Layers className="size-3.5 text-[#93c5fd]" aria-hidden="true" />
-          <span>Execution Log</span>
-          <span className="rounded-md bg-white/[0.05] px-1.5 py-0.5 font-mono text-[11px] font-medium text-muted">
-            {allSlices.length} {allSlices.length === 1 ? 'slice' : 'slices'}
-          </span>
-          <span className="hidden text-muted sm:inline">· Every {job.intervalBlocks} blocks</span>
-        </div>
-        {!isPausedWithReason && <p className="text-xs text-muted">{statusLine(job, currentBlock)}</p>}
-      </div>
+      <p className="mb-3 text-[13px] leading-relaxed text-muted">
+        {!isPausedWithReason && `${statusLine(job, currentBlock)} `}
+        Slippage cap {job.maxSlippagePct}%, {job.intervalBlocks} {job.intervalBlocks === 1 ? 'block' : 'blocks'} between
+        slices.
+      </p>
 
       {isPausedWithReason && (
-        <div className="mb-3 flex items-start gap-2.5 rounded-xl border border-amber-400/25 bg-amber-400/[0.07] px-3.5 py-2.5 text-xs leading-relaxed text-amber-200">
+        <div className="mb-3 flex items-start gap-2.5 text-[13px] leading-relaxed text-amber-200">
           <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-amber-400" aria-hidden="true" />
           <span>{formatPauseReason(job.pauseReason!)}</span>
         </div>
       )}
 
       {allSlices.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-line bg-card/50 px-4 py-6 text-center text-xs text-muted">
-          No slices have been executed yet.
-        </div>
+        <p className="text-[13px] text-muted">No slices have been sent yet.</p>
       ) : (
-        <div className="overflow-hidden rounded-xl border border-line/80 bg-card/70">
+        <div className="border-t border-line">
           <div className="hidden max-h-[340px] overflow-y-auto md:block">
-            <Table>
+            <Table flush>
               <thead>
                 <tr>
                   <Th>Slice</Th>
                   <Th>Block</Th>
                   {hasRoute && <Th>Route</Th>}
                   <Th numeric>Amount</Th>
-                  <Th numeric>Fill Price</Th>
+                  <Th numeric>Price</Th>
                   <Th numeric>Slippage</Th>
-                  <Th numeric>Extrinsic</Th>
+                  <Th numeric>Transaction</Th>
                 </tr>
               </thead>
               <tbody>
@@ -76,7 +67,7 @@ export function SliceLog({ job }: { job: Job }) {
                           href={blockExplorerUrl(job.network, slice.block)}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 transition-colors hover:text-[#93c5fd]"
+                          className="inline-flex items-center gap-1 transition-colors hover:text-accent-soft"
                           title={`Inspect block ${formatBlock(slice.block)} on explorer`}
                         >
                           {formatBlock(slice.block)}
@@ -91,10 +82,10 @@ export function SliceLog({ job }: { job: Job }) {
                       {formatTao(slice.amountTao)}
                     </Td>
                     <Td numeric className="h-10">
-                      {slice.fillPrice.toFixed(5)}
+                      {formatPrice(slice.fillPrice)}
                     </Td>
                     <Td numeric className="h-10">
-                      -{slice.slippagePct.toFixed(2)}%
+                      {formatSlip(slice.slippagePct)}
                     </Td>
                     <Td numeric className="h-10">
                       <CopyHash hash={slice.hash} slice={slice.slice} />
@@ -105,9 +96,9 @@ export function SliceLog({ job }: { job: Job }) {
             </Table>
           </div>
 
-          <ol className="divide-y divide-line/80 font-mono text-xs md:hidden">
+          <ol className="divide-y divide-line/80 text-[13px] tabular-nums md:hidden">
             {slices.map((slice) => (
-              <li key={slice.slice} className="px-3.5 py-2.5">
+              <li key={slice.slice} className="py-3">
                 <div className="flex items-center justify-between gap-3">
                   <span className="font-medium text-ink">
                     #{slice.slice}{' '}
@@ -116,7 +107,7 @@ export function SliceLog({ job }: { job: Job }) {
                         href={blockExplorerUrl(job.network, slice.block)}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="ml-1 inline-flex items-center gap-0.5 text-muted hover:text-[#93c5fd]"
+                        className="ml-1 inline-flex items-center gap-0.5 text-muted hover:text-accent-soft"
                       >
                         {formatBlock(slice.block)}
                         <ArrowUpRight className="size-3 opacity-70" aria-hidden="true" />
@@ -130,10 +121,10 @@ export function SliceLog({ job }: { job: Job }) {
                 {hasRoute && <p className="mt-1 text-muted">{routeOf(slice)}</p>}
                 <div className="mt-1 flex justify-between gap-3 text-ink">
                   <span>
-                    {formatTao(slice.amountTao)} <span className="text-muted">at</span> {slice.fillPrice.toFixed(5)}
+                    {formatTao(slice.amountTao)} <span className="text-muted">at</span> {formatPrice(slice.fillPrice)}
                   </span>
                   <span>
-                    <span className="font-sans text-muted">Slippage</span> -{slice.slippagePct.toFixed(2)}%
+                    <span className="font-sans text-muted">Slippage</span> {formatSlip(slice.slippagePct)}
                   </span>
                 </div>
               </li>
@@ -141,7 +132,7 @@ export function SliceLog({ job }: { job: Job }) {
           </ol>
 
           {remaining > 0 && (
-            <div className="flex items-center justify-between border-t border-line/80 bg-canvas/40 px-4 py-2.5 text-xs text-muted">
+            <div className="flex items-center justify-between border-t border-line py-3 text-[13px] text-muted">
               <span>
                 Showing {slices.length} of {allSlices.length} slices
               </span>
@@ -165,6 +156,8 @@ function blockExplorerUrl(network: Job['network'], block: number) {
   if (network === 'finney') return `https://taostats.io/block/${block}`
   return `https://polkadot.js.org/apps/?rpc=wss%3A%2F%2Ftest.finney.opentensor.ai%3A443#/explorer/query/${block}`
 }
+
+const formatSlip = (pct: number) => (pct < 0.005 ? '0.00%' : `-${pct.toFixed(2)}%`)
 
 function routeOf(slice: JobSlice) {
   return `SN${slice.fromNetuid} → SN${slice.toNetuid}`

@@ -1,0 +1,63 @@
+import React from 'react'
+
+import { useTaoRoute } from '../../../context/TaoRouteContext'
+import { cn } from '../../../lib/cn'
+import { formatTao } from '../../../lib/format'
+import type { Job, JobStatus } from '../../../data/mockData'
+
+export const statuses: Record<JobStatus, { label: string; text: string; fill: string }> = {
+  running: { label: 'Running', text: 'text-accent-soft', fill: 'bg-accent' },
+  paused: { label: 'Paused', text: 'text-amber-300', fill: 'bg-amber-400' },
+  completed: { label: 'Completed', text: 'text-muted', fill: 'bg-white/70' },
+  'dry-run': { label: 'Dry run', text: 'text-muted', fill: 'bg-white/30' },
+  aborted: { label: 'Aborted', text: 'text-muted', fill: 'bg-white/30' },
+}
+
+/** "Stake 12.00 TAO into SN64 Chutes" */
+export function JobTitle({ job }: { job: Job }) {
+  const { getSubnet } = useTaoRoute()
+  const [first] = job.netuids
+  const amount = <span className="tabular-nums">{formatTao(job.amountTao)}</span>
+  if (job.type === 'Rebalance') {
+    return (
+      <>
+        Rebalance {amount} across {job.netuids.length} subnets
+      </>
+    )
+  }
+  // Older watcher jobs carry the watcher's name as their action, such as "Take profit (TWAP)".
+  const staking = /^(stake|limit stake)/i.test(job.action)
+  return (
+    <>
+      {staking ? 'Stake' : 'Unstake'} {amount} {staking ? 'into' : 'from'} SN{first} {getSubnet(first).name}
+    </>
+  )
+}
+
+/** One mark per slice, filled as slices land. Long jobs use a plain bar. */
+export function SliceMarks({ job, className }: { job: Job; className?: string }) {
+  const done = job.log.length
+  const { fill } = statuses[job.status]
+  return (
+    <div className={cn('flex h-1.5 gap-0.5', className)} aria-hidden="true">
+      {job.totalSlices <= 40 ? (
+        Array.from({ length: job.totalSlices }, (_, i) => (
+          <span key={i} className={cn('min-w-0 flex-1', i < done ? fill : 'bg-white/10')} />
+        ))
+      ) : (
+        <span className="relative flex-1 bg-white/10">
+          <span
+            className={cn('absolute inset-y-0 left-0 transition-[width] duration-300 ease-out', fill)}
+            style={{ width: `${(done / job.totalSlices) * 100}%` }}
+          />
+        </span>
+      )}
+    </div>
+  )
+}
+
+/** Average slippage weighted by slice size, or null before anything has filled. */
+export function averageSlippage(job: Job) {
+  const filled = job.log.reduce((sum, slice) => sum + slice.amountTao, 0)
+  return filled ? job.log.reduce((sum, slice) => sum + slice.slippagePct * slice.amountTao, 0) / filled : null
+}

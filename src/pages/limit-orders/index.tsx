@@ -50,12 +50,12 @@ export default function LimitOrders(props: Props) {
     <AppShell
       route="/app/limits"
       title="Limit Orders"
-      description="Watch an Alpha price and stake or unstake when it reaches your target."
+      description="Choose a price. Lexeme watches for it and sends your order when it gets there."
       network={network}
       onNetworkChange={onNetworkChange}
       onNavigate={onNavigate}
     >
-      <div className="flex flex-col gap-6">
+      <div className="grid grid-cols-1 items-start gap-x-16 gap-y-12 lg:grid-cols-[360px_minmax(0,1fr)]">
         <CreateWatcher
           key={`${trade?.watcherKind ?? orderType}-${trade?.netuid ?? ''}`}
           initialKind={(trade?.watcherKind ?? orderType) as WatcherKind}

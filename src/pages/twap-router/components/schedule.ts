@@ -1,5 +1,5 @@
 import type { TradeQuote } from '../../../lib/trade'
-import { blockSeconds, currentBlock as fallbackBlock } from '../../../data/mockData'
+import { currentBlock as fallbackBlock } from '../../../data/mockData'
 import type { Order, OrderState, Slice } from './types'
 
 /** One entry per slice. Their impacts average out to the quote's twapPct. */
@@ -27,14 +27,6 @@ function sliceStatus(i: number, state: OrderState): Slice['status'] {
   if (state === 'dry-run') return 'Verified'
   if (state === 'started') return i === 0 ? 'Submitted' : 'Queued'
   return 'Planned'
-}
-
-/** 10 blocks → "2 min", 600 blocks → "2 h" */
-export function formatBlockTime(blocks: number) {
-  const minutes = Math.round((blocks * blockSeconds) / 60)
-  if (minutes < 60) return `${minutes} min`
-  const rest = minutes % 60
-  return `${Math.floor(minutes / 60)} h${rest ? ` ${rest} min` : ''}`
 }
 
 /** 4.18 → "-4.18%" */

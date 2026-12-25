@@ -1,109 +1,48 @@
 import React from 'react'
 
-import { Pill } from '../../../components/ui/Pill'
-import { Table, Td, Th, Tr } from '../../../components/ui/Table'
 import { useTaoRoute } from '../../../context/TaoRouteContext'
 import { cn } from '../../../lib/cn'
-import { networks, type Job, type JobStatus } from '../../../data/mockData'
 import type { Navigate } from '../../../types/routes'
+import { JobTitle, SliceMarks, statuses } from '../../jobs-logs/components/JobSummary'
 
-import { RowLink } from './RowLink'
+import { PreviewEmpty } from './PreviewEmpty'
 
 export function JobsPreview({ onNavigate }: { onNavigate?: Navigate }) {
   const { jobs } = useTaoRoute()
-  const open = () => onNavigate?.('/app/jobs')
-
   if (jobs.length === 0) {
     return (
-      <div className="flex flex-1 flex-col items-center justify-center gap-3 px-5 py-14 text-center">
-        <p className="text-sm text-muted">No execution jobs recorded yet.</p>
-        <RowLink label="Open TWAP router" onClick={() => onNavigate?.('/app/twap')}>
-          Start a TWAP
-        </RowLink>
-      </div>
+      <PreviewEmpty action="Start a TWAP" onClick={() => onNavigate?.('/app/twap')}>
+        No jobs yet. Every order you run or simulate is recorded here, slice by slice.
+      </PreviewEmpty>
     )
   }
-
   return (
-    <Table>
-      <thead>
-        <tr>
-          <Th>Job</Th>
-          <Th>Type</Th>
-          <Th className="hidden md:table-cell">Subnets</Th>
-          <Th className="hidden lg:table-cell">Network</Th>
-          <Th className="text-right sm:w-[26%] sm:text-left">Slices</Th>
-          <Th numeric className="hidden md:table-cell">
-            Avg Slippage
-          </Th>
-          <Th className="hidden sm:table-cell">
-            <span className="sr-only">Action</span>
-          </Th>
-        </tr>
-      </thead>
-      <tbody>
-        {jobs.slice(0, 5).map((job) => (
-          <Tr key={job.id} onClick={open}>
-            <Td className="h-15">
-              <span className="block font-mono text-[13px] font-medium">{job.label}</span>
-              <span className={cn('text-xs', job.status === 'running' ? 'text-positive' : 'text-muted')}>
-                {statusLabels[job.status]}
+    <ul className="divide-y divide-line">
+      {jobs.slice(0, 5).map((job) => (
+        <li key={job.id}>
+          <button
+            type="button"
+            onClick={() => onNavigate?.('/app/jobs')}
+            className="grid w-full items-center gap-x-8 gap-y-3 px-4 py-4 text-left transition-[background-color] duration-150 ease-out -outline-offset-2 hover:bg-raised sm:grid-cols-[minmax(0,1fr)_240px] sm:px-5"
+          >
+            <span className="min-w-0">
+              <span className="block truncate text-[15px] font-medium text-ink">
+                <JobTitle job={job} />
               </span>
-            </Td>
-            <Td>
-              <Pill className="text-ink">{job.type}</Pill>
-            </Td>
-            <Td className="hidden font-mono text-[13px] md:table-cell">
-              {job.netuids.map((netuid) => `SN${netuid}`).join(' · ')}
-            </Td>
-            <Td className="hidden text-muted lg:table-cell">{networks[job.network].name}</Td>
-            <Td>
-              <div className="flex items-center justify-end gap-3">
-                <span className="hidden h-1.5 flex-1 gap-0.5 sm:flex" aria-hidden="true">
-                  {Array.from({ length: Math.min(job.totalSlices, 20) }, (_, i) => {
-                    const segCount = Math.min(job.totalSlices, 20)
-                    const filledSegs = Math.round((job.log.length / Math.max(1, job.totalSlices)) * segCount)
-                    return (
-                      <span
-                        key={i}
-                        className={cn(
-                          'min-w-0 flex-1 rounded-[1px]',
-                          i >= filledSegs ? 'bg-control-hover' : job.status === 'running' ? 'bg-positive' : 'bg-muted'
-                        )}
-                      />
-                    )
-                  })}
-                </span>
-                <span className="w-14 text-right font-mono text-[13px]">
-                  {job.log.length} / {job.totalSlices}
-                </span>
-              </div>
-            </Td>
-            <Td numeric className="hidden md:table-cell">
-              -{averageSlippage(job).toFixed(2)}%
-            </Td>
-            <Td className="hidden text-right sm:table-cell">
-              <RowLink label={job.label} onClick={open}>
-                View log
-              </RowLink>
-            </Td>
-          </Tr>
-        ))}
-      </tbody>
-    </Table>
+              <span className="mt-1 flex gap-4 text-[13px] text-muted">
+                <span className={cn(statuses[job.status].text)}>{statuses[job.status].label}</span>
+                <span className="tabular-nums">{job.label}</span>
+              </span>
+            </span>
+            <span className="block">
+              <SliceMarks job={job} />
+              <span className="mt-2 block text-[13px] tabular-nums text-muted">
+                {job.log.length} of {job.totalSlices} slices
+              </span>
+            </span>
+          </button>
+        </li>
+      ))}
+    </ul>
   )
-}
-
-/** Weighted by slice size, as the Jobs page does it. */
-function averageSlippage(job: Job) {
-  const filled = job.log.reduce((sum, slice) => sum + slice.amountTao, 0)
-  return filled ? job.log.reduce((sum, slice) => sum + slice.slippagePct * slice.amountTao, 0) / filled : 0
-}
-
-const statusLabels: Record<JobStatus, string> = {
-  running: 'Running',
-  paused: 'Paused',
-  completed: 'Completed',
-  'dry-run': 'Dry-Run',
-  aborted: 'Aborted',
 }

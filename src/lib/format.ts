@@ -1,3 +1,5 @@
+import { blockSeconds } from '../data/mockData'
+
 /** 1146 → "1,146"; formatNumber(142.5, 2) → "142.50" */
 export function formatNumber(value: number, digits = 0) {
   return value.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits })
@@ -23,12 +25,29 @@ export function formatChange(value: number | null, digits = 1) {
   return value === null ? '—' : `${formatSigned(value, digits)}%`
 }
 
-/** Text color for a rise, a fall, or an unknown change. */
+/** Text color for a rise, a fall, or no known change. */
 export function changeTone(value: number | null) {
-  return value === null ? 'text-muted' : value >= 0 ? 'text-positive' : 'text-negative'
+  return !value ? 'text-muted' : value > 0 ? 'text-positive' : 'text-negative'
 }
 
 /** 4812940 → "#4,812,940" */
 export function formatBlock(block: number) {
   return `#${formatNumber(block)}`
+}
+
+/** An Alpha price in TAO, to four significant digits: 0.0002740, 0.08840, 4.120 */
+export function formatPrice(price: number) {
+  if (!(price > 0)) return '0'
+  return price.toFixed(Math.min(9, Math.max(2, 3 - Math.floor(Math.log10(price)))))
+}
+
+export const blocksToMinutes = (blocks: number) => (blocks * blockSeconds) / 60
+
+/** 45 → "45 min", 556 → "9 h 16 min", 2880 → "2 days" */
+export function formatMinutes(total: number) {
+  const minutes = Math.round(total)
+  if (minutes < 60) return `${Math.max(1, minutes)} min`
+  if (minutes >= 2880) return `${Math.round(minutes / 1440)} days`
+  const rest = minutes % 60
+  return `${Math.floor(minutes / 60)} h${rest ? ` ${rest} min` : ''}`
 }

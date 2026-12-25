@@ -2,11 +2,15 @@ import React from 'react'
 
 import { cn } from '../../lib/cn'
 
-/** Scrolls sideways inside its card when narrow. Set a min width with className. */
-export function Table({ className, ...rest }: React.TableHTMLAttributes<HTMLTableElement>) {
+/** Scrolls sideways when narrow. `flush` lines the outer columns up with the page, for tables outside a Card. */
+export function Table({ flush, className, ...rest }: React.TableHTMLAttributes<HTMLTableElement> & { flush?: boolean }) {
   return (
     <div className="w-full overflow-x-auto">
-      <table className={cn('w-full border-collapse text-left text-sm', className)} {...rest} />
+      <table className={cn(
+          'w-full border-collapse text-left text-sm',
+          flush && '[&_:is(td,th):first-child]:pl-0 [&_:is(td,th):last-child]:pr-0',
+          className
+        )} {...rest} />
     </div>
   )
 }
@@ -16,7 +20,7 @@ export function Th({ numeric, className, ...rest }: React.ThHTMLAttributes<HTMLT
     <th
       scope="col"
       className={cn(
-        'h-10 whitespace-nowrap border-b border-line px-3 text-xs font-normal text-muted first:pl-5 last:pr-5',
+        'h-10 whitespace-nowrap border-b border-line px-3 text-[13px] font-normal text-muted first:pl-5 last:pr-5',
         numeric && 'text-right',
         className
       )}
@@ -46,7 +50,7 @@ export function Td({ numeric, className, ...rest }: React.TdHTMLAttributes<HTMLT
     <td
       className={cn(
         'h-13 whitespace-nowrap px-3 text-ink first:pl-5 last:pr-5',
-        numeric && 'text-right font-mono text-[13px]',
+        numeric && 'text-right font-mono text-sm',
         className
       )}
       {...rest}

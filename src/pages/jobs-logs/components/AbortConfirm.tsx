@@ -15,7 +15,7 @@ export function AbortConfirm({ job, remainingTao, onCancel, onConfirm }: Props) 
       aria-labelledby={`${job.id}-confirm-title`}
       aria-describedby={`${job.id}-confirm-text`}
       onKeyDown={(event) => event.key === 'Escape' && onCancel()}
-      className="flex flex-col gap-4 border-t border-line bg-negative-soft px-4 py-4 sm:px-5 md:flex-row md:items-center md:justify-between"
+      className="flex flex-col gap-4 mb-5 rounded-xl bg-negative-soft px-4 py-4 sm:px-5 md:flex-row md:items-center md:justify-between"
     >
       <div className="min-w-0 text-sm">
         <p id={`${job.id}-confirm-title`} className="font-medium text-ink">

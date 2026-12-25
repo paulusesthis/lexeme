@@ -31,17 +31,12 @@ export function AppTopBar({ route, network, onNetworkChange, onNavigate }: Props
 
   return (
     <header className="sticky top-0 z-20 border-b border-line bg-canvas/85 backdrop-blur-md">
-      <motion.div
-        initial={{ maxWidth: 1248 }}
-        animate={{ maxWidth: 1360 }}
-        transition={{ duration: 0.34, ease: [0.16, 1, 0.3, 1] }}
-        className="mx-auto flex h-14 w-full items-center justify-between gap-2 px-3 sm:gap-4 sm:px-6"
-      >
+      <div className="mx-auto flex h-14 w-full max-w-[1248px] items-center justify-between gap-2 px-3 sm:gap-4 sm:px-6">
         {/* Left: Brand + inline desktop nav */}
-        <div className="flex shrink-0 items-center gap-6">
+        <div className="flex shrink-0 items-center gap-10">
           <Logo onClick={() => onNavigate?.('/')} />
 
-          <nav aria-label="App pages" className="hidden items-center gap-1 xl:flex">
+          <nav aria-label="App pages" className="hidden h-14 items-stretch gap-6 xl:flex">
             {appPages.map((page) => {
               const active = page.route === route
               return (
@@ -51,15 +46,15 @@ export function AppTopBar({ route, network, onNetworkChange, onNavigate }: Props
                   aria-current={active ? 'page' : undefined}
                   onClick={() => onNavigate?.(page.route)}
                   className={cn(
-                    'relative h-8 shrink-0 whitespace-nowrap rounded-lg px-3 text-[13px] font-medium tracking-[-0.01em] transition-[color] duration-150 ease-out',
+                    'relative shrink-0 whitespace-nowrap text-sm font-medium tracking-[-0.01em] transition-[color] duration-150 ease-out',
                     active ? 'text-ink' : 'text-muted hover:text-ink'
                   )}
                 >
                   {active && (
                     <motion.span
-                      layoutId="app-nav-pill"
+                      layoutId="app-nav-line"
                       transition={{ type: 'spring', stiffness: 520, damping: 38 }}
-                      className="absolute inset-0 -z-10 rounded-lg bg-white/[0.08]"
+                      className="absolute inset-x-0 -bottom-px h-0.5 bg-ink"
                       aria-hidden="true"
                     />
                   )}
@@ -93,13 +88,6 @@ export function AppTopBar({ route, network, onNetworkChange, onNavigate }: Props
                     selected ? 'bg-control text-ink' : 'text-muted hover:text-ink'
                   )}
                 >
-                  <span
-                    className={cn(
-                      'size-1.5 rounded-full',
-                      !selected ? 'bg-line-strong' : mode === 'Live' ? 'bg-[#60a5fa]' : 'bg-ink'
-                    )}
-                    aria-hidden="true"
-                  />
                   <span>{shortName}</span>
                 </button>
               )
@@ -116,7 +104,7 @@ export function AppTopBar({ route, network, onNetworkChange, onNavigate }: Props
                   ? 'Open TaoSwap Testnet Faucet to grab free Testnet TAO'
                   : 'Bridge ETH/USDC to Bittensor Finney Mainnet TAO via Taostats'
               }
-              className="hidden h-8 items-center gap-1 whitespace-nowrap rounded-lg border border-[#60a5fa]/30 bg-[#60a5fa]/10 px-2.5 text-xs font-medium text-[#93c5fd] transition-colors hover:border-[#60a5fa]/50 hover:bg-[#60a5fa]/20 sm:inline-flex"
+              className="hidden h-8 items-center gap-1 whitespace-nowrap rounded-lg border border-line bg-card px-2.5 text-xs font-medium text-accent-soft transition-colors hover:border-line-strong hover:bg-raised sm:inline-flex"
             >
               <span>{network === 'testnet' ? 'Faucet' : 'Bridge TAO'}</span>
               <ArrowUpRight className="size-3.5" aria-hidden="true" />
@@ -143,7 +131,7 @@ export function AppTopBar({ route, network, onNetworkChange, onNavigate }: Props
             <ChevronDown className="size-3.5 text-muted" aria-hidden="true" />
           </button>
         </div>
-      </motion.div>
+      </div>
 
       <WalletModal open={walletOpen} onClose={() => setWalletOpen(false)} />
 
@@ -151,7 +139,7 @@ export function AppTopBar({ route, network, onNetworkChange, onNavigate }: Props
       <nav aria-label="App pages mobile" className="border-t border-line/60 xl:hidden">
         <div
           ref={tabs}
-          className="no-scrollbar relative mx-auto flex max-w-[1360px] gap-1 overflow-x-auto px-2 sm:px-4"
+          className="no-scrollbar relative mx-auto flex max-w-[1248px] gap-1 overflow-x-auto px-2 sm:px-4"
         >
           {appPages.map((page) => {
             const active = page.route === route

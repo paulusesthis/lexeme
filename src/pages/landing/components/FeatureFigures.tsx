@@ -1,8 +1,7 @@
 import React from 'react'
 
+import { MoveTrack } from '../../../components/trade/MoveTrack'
 import { SubnetName } from '../../../components/ui/SubnetName'
-
-import { weights } from './WeightBars'
 
 /** A price stepping down block by block until it reaches a limit-stake target. */
 export function TriggerFigure() {
@@ -22,14 +21,14 @@ export function TriggerFigure() {
         <path d={pricePath} className="stroke-ink" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
       </svg>
       <span
-        className="absolute size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#60a5fa]"
+        className="absolute size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-accent"
         style={{ left: `${HIT_X}%`, top: `${TARGET_Y}%` }}
       />
       <span className="absolute left-0 text-[13px] leading-none text-muted" style={{ top: `calc(${TARGET_Y}% + 14px)` }}>
         Your target
       </span>
       <span
-        className="absolute -translate-x-1/2 whitespace-nowrap text-[13px] leading-none text-[#93c5fd]"
+        className="absolute -translate-x-1/2 whitespace-nowrap text-[13px] leading-none text-accent-soft"
         style={{ left: `${HIT_X}%`, top: `calc(${TARGET_Y}% + 14px)` }}
       >
         Order sent
@@ -42,34 +41,17 @@ export function TriggerFigure() {
 export function RebalanceFigure() {
   return (
     <ul className="flex h-full flex-col justify-between py-1">
-      {weights.map(({ netuid, currentPct, targetPct }) => {
-        const from = (currentPct / SCALE_PCT) * 100
-        const to = (targetPct / SCALE_PCT) * 100
-        return (
+      {weights.map(({ netuid, currentPct, targetPct }) => (
           <li key={netuid}>
             <div className="flex items-baseline justify-between gap-3 text-[13px]">
               <SubnetName netuid={netuid} />
               <span className="font-mono text-muted">
-                {Math.round(currentPct)}% to <span className="text-ink">{targetPct}%</span>
+                {currentPct}% to <span className="text-ink">{targetPct}%</span>
               </span>
             </div>
-            <div className="relative mt-2.5 h-px bg-white/15" aria-hidden="true">
-              <span
-                className="absolute -top-px h-[3px] bg-[#60a5fa]"
-                style={{ left: `${Math.min(from, to)}%`, width: `${Math.abs(to - from)}%` }}
-              />
-              <span
-                className="absolute top-1/2 size-2 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/60 bg-canvas"
-                style={{ left: `${from}%` }}
-              />
-              <span
-                className="absolute top-1/2 size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#60a5fa]"
-                style={{ left: `${to}%` }}
-              />
-            </div>
+            <MoveTrack from={(currentPct / SCALE_PCT) * 100} to={(targetPct / SCALE_PCT) * 100} className="mt-2.5" />
           </li>
-        )
-      })}
+      ))}
     </ul>
   )
 }
@@ -90,9 +72,9 @@ export function LocalKeyFigure() {
         </span>
       </div>
       <div className="relative min-w-0 flex-1">
-        <span className="absolute inset-x-0 top-1/2 h-px bg-[#60a5fa]" />
-        <span className="absolute right-0 top-1/2 size-2 -translate-y-1/2 rotate-45 border-r border-t border-[#60a5fa]" />
-        <span className="absolute inset-x-0 bottom-[calc(50%+10px)] text-center leading-[1.3] text-[#93c5fd]">
+        <span className="absolute inset-x-0 top-1/2 h-px bg-accent" />
+        <span className="absolute right-0 top-1/2 size-2 -translate-y-1/2 rotate-45 border-r border-t border-accent" />
+        <span className="absolute inset-x-0 bottom-[calc(50%+10px)] text-center leading-[1.3] text-accent-soft">
           Signed
           <br />
           orders only
@@ -103,6 +85,11 @@ export function LocalKeyFigure() {
   )
 }
 
+const weights = [
+  { netuid: 1, currentPct: 52, targetPct: 40 },
+  { netuid: 64, currentPct: 26, targetPct: 35 },
+  { netuid: 18, currentPct: 22, targetPct: 25 },
+]
 const SCALE_PCT = 60
 const TARGET_Y = 68
 /** Price height per block, ending on the target. */
