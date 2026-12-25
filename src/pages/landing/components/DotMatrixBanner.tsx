@@ -1,9 +1,15 @@
-import React from 'react'
+import React, { useRef } from 'react'
+import { useInView } from 'framer-motion'
 
-/** "Lexeme" with its sliced-L mark as a lit dot matrix. Each glyph pixel is 2 × 2 dots, over a field of dim ones. */
+/**
+ * "Lexeme" with its sliced-L mark as a lit dot matrix. Each glyph pixel is 2 × 2 dots, over a field of dim ones.
+ * It lights up once, slice by slice, when scrolled into view.
+ */
 export function DotMatrixBanner() {
+  const banner = useRef<SVGSVGElement>(null)
+  const lit = useInView(banner, { once: true, amount: 0.6 })
   return (
-    <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className="block w-full" role="img" aria-label="Lexeme">
+    <svg ref={banner} viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className="block w-full" role="img" aria-label="Lexeme">
       <defs>
         <pattern id="matrix-dim" width="1" height="1" patternUnits="userSpaceOnUse">
           <circle cx="0.5" cy="0.5" r="0.2" className="fill-line-strong" />
@@ -16,9 +22,10 @@ export function DotMatrixBanner() {
         </pattern>
       </defs>
       <rect width={WIDTH} height={HEIGHT} fill="url(#matrix-dim)" />
-      <path d={noise} fill="url(#matrix-lit)" opacity="0.13" />
-      <path d={mark} fill="url(#matrix-accent)" opacity="0.92" />
-      <path d={word} fill="url(#matrix-lit)" opacity="0.62" />
+      <g className="lx-sliced-in" data-lit={lit}>
+        <path d={mark} fill="url(#matrix-accent)" />
+        <path d={word} fill="url(#matrix-lit)" opacity="0.85" />
+      </g>
     </svg>
   )
 }
@@ -69,9 +76,3 @@ const { d: word, end: wordEnd } = draw([...'Lexeme'], markEnd + 4, 1)
 
 const WIDTH = (wordEnd + MARGIN_X) * DOTS
 const HEIGHT = (9 + MARGIN_Y * 2) * DOTS
-
-/** Scattered brighter dots, the same on every render. */
-const noise = Array.from({ length: WIDTH * HEIGHT }, (_, i) => {
-  const hash = Math.abs(Math.sin(i * 127.1 + 311.7) * 43758.5453) % 1
-  return hash > 0.9 ? `M${i % WIDTH} ${Math.floor(i / WIDTH)}h1v1h-1z` : ''
-}).join('')

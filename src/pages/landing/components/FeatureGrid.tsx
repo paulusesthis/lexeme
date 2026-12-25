@@ -1,52 +1,37 @@
 import React from 'react'
-import { motion } from 'framer-motion'
 
-import { EASE_OUT, Reveal } from '../../../components/ui/Motion'
-import { AllocationGraphic } from './AllocationGraphic'
-import { GuardrailsGraphic } from './GuardrailsGraphic'
-import { TriggerGraphic } from './TriggerGraphic'
-import { TwapBarsGraphic } from './TwapBarsGraphic'
+import { LocalKeyFigure, RebalanceFigure, TriggerFigure } from './FeatureFigures'
+import { OrderSizeChart } from './OrderSizeChart'
 
 export function FeatureGrid() {
   return (
-    <section className="relative border-t border-white/[0.06] px-4 py-16 sm:px-6 sm:py-20 lg:py-28">
+    <section className="border-t border-white/[0.06] px-4 py-20 sm:px-6 sm:py-28 lg:py-32">
       <div className="mx-auto max-w-[1200px]">
-        <Reveal className="mx-auto mb-10 max-w-[680px] text-center sm:mb-12 lg:mb-14">
-          <p className="text-xs font-medium tracking-[0.08em] text-[#93c5fd]">Built for dTAO liquidity</p>
-          <h2 className="mt-2.5 text-balance text-[26px] font-semibold leading-[1.14] tracking-[-0.035em] text-ink sm:mt-3 sm:text-[38px]">
-            Execute large stakes <span className="text-white/45">without moving the market.</span>
-          </h2>
-          <p className="mx-auto mt-3 max-w-[520px] text-pretty text-[13.5px] leading-relaxed text-muted sm:mt-3.5 sm:text-[15px]">
-            Slice orders across blocks, automate local price triggers, and rebalance subnet positions directly from your coldkey.
-          </p>
-        </Reveal>
+        <h2 className="max-w-[24ch] text-balance text-[34px] font-semibold leading-[1.06] tracking-[-0.035em] text-ink sm:text-5xl lg:text-[60px]">
+          Execute large stakes without moving the market.
+        </h2>
+        <p className="mt-5 max-w-[54ch] text-pretty text-[15px] leading-relaxed text-muted sm:mt-6 sm:text-[17px]">
+          A big stake pushes the pool price against you. Lexeme splits it into slices and gives the pool time to recover
+          between them. Try it with your own order size.
+        </p>
 
-        <div className="grid gap-4 md:grid-cols-2">
-          {features.map(({ title, description, Graphic }, index) => (
-            <motion.article
-              key={title}
-              initial={{ opacity: 0, y: 14 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true, amount: 0.15 }}
-              transition={{ duration: 0.4, delay: index * 0.05, ease: EASE_OUT }}
-              className="group relative flex min-w-0 flex-col overflow-hidden rounded-2xl border border-white/[0.07] bg-white/[0.015] transition-[border-color,background-color] duration-300 ease-out hover:border-white/[0.14] hover:bg-white/[0.025]"
-            >
-              <div
-                className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[#60a5fa]/30 to-transparent opacity-0 transition-opacity duration-300 group-hover:opacity-100"
-                aria-hidden="true"
-              />
-              <div className="flex min-h-[228px] items-center justify-center px-4 pt-4 sm:h-[260px] sm:px-8 sm:pt-6">
-                <Graphic />
-              </div>
-              <div className="mt-auto px-4 pb-5 pt-3 sm:px-7 sm:pb-7 sm:pt-2">
-                <h3 className="text-[15px] font-semibold tracking-[-0.015em] text-ink">{title}</h3>
-                <p className="mt-1.5 max-w-[500px] text-pretty text-[13px] leading-relaxed text-muted sm:text-[13.5px]">
-                  {description}
-                </p>
-              </div>
-            </motion.article>
-          ))}
+        <div className="mt-12 sm:mt-16">
+          <OrderSizeChart />
         </div>
+
+        <ul className="mt-20 grid gap-y-14 sm:mt-28 lg:grid-cols-3 lg:gap-x-16">
+          {features.map(({ title, description, Figure }) => (
+            <li key={title} className="grid gap-x-10 gap-y-7 sm:grid-cols-2 sm:items-center lg:block">
+              <div className="h-[148px]">
+                <Figure />
+              </div>
+              <div className="lg:mt-9">
+                <h3 className="text-[19px] font-semibold leading-snug tracking-[-0.02em] text-ink">{title}</h3>
+                <p className="mt-2 max-w-[46ch] text-pretty text-[15px] leading-relaxed text-muted">{description}</p>
+              </div>
+            </li>
+          ))}
+        </ul>
       </div>
     </section>
   )
@@ -54,27 +39,21 @@ export function FeatureGrid() {
 
 const features = [
   {
-    title: 'Slippage-Capped TWAP',
+    title: 'Orders that wait for your price',
     description:
-      'Large stakes are split into small slices across blocks, so the pool recovers between fills and each one lands under your cap.',
-    Graphic: TwapBarsGraphic,
+      'Set a limit stake, take-profit or stop-loss. Lexeme watches the Alpha price and sends the order when it reaches your target.',
+    Figure: TriggerFigure,
   },
   {
-    title: 'Non-Custodial Limit & Take-Profit',
+    title: 'Rebalance across subnets',
     description:
-      'A local watcher follows the Alpha price each block and signs the stake or unstake the moment your target is crossed.',
-    Graphic: TriggerGraphic,
+      'Choose your target weights. Lexeme moves stake from the subnets you hold too much of to the ones you need more of.',
+    Figure: RebalanceFigure,
   },
   {
-    title: 'Multi-Subnet Basket Rebalancer',
+    title: 'Your key never leaves your machine',
     description:
-      'Set target weights across subnets and Lexeme works out the fewest unstakes and stakes that bring you back on target.',
-    Graphic: AllocationGraphic,
-  },
-  {
-    title: 'Local Signing & Spend Guardrails',
-    description:
-      'Your coldkey never leaves your machine. Every order is dry-run first and stops if slippage would pass your limit.',
-    Graphic: GuardrailsGraphic,
+      'Every order is signed locally. It carries your slippage cap with it, so the chain rejects a fill that goes past your limit.',
+    Figure: LocalKeyFigure,
   },
 ]

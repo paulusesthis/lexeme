@@ -10,7 +10,7 @@ export type TradeQuote = {
 }
 
 /** Share of a slice's impact the pool has not recovered by the next one. */
-const CARRY = 0.015
+export const CARRY = 0.015
 const MIN_SLICES = 1
 
 /** Constant-product price impact of one swap, in percent. */

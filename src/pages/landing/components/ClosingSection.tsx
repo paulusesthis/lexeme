@@ -1,9 +1,7 @@
 import React from 'react'
-import { motion } from 'framer-motion'
 
 import { Button } from '../../../components/ui/Button'
 import { Logo } from '../../../components/ui/Logo'
-import { Reveal } from '../../../components/ui/Motion'
 import { useTaoRoute } from '../../../context/TaoRouteContext'
 import { githubUrl } from '../../../data/mockData'
 import type { Navigate } from '../../../types/routes'
@@ -14,53 +12,36 @@ import { landingPages } from './landingPages'
 export function ClosingSection({ onNavigate }: { onNavigate?: Navigate }) {
   const { chainConnected, backendOnline } = useTaoRoute()
   return (
-    <section className="relative overflow-hidden">
-      <div className="relative isolate px-4 pb-16 pt-16 text-center sm:px-6 sm:pb-20 sm:pt-24 lg:pb-24 lg:pt-32">
-        {/* Subtle breathing cobalt ambient glow + soft drifting orbital beam */}
-        <div className="pointer-events-none absolute inset-0 -z-10 overflow-hidden" aria-hidden="true">
-          <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[#60a5fa]/35 to-transparent" />
-          <motion.div
-            animate={{
-              opacity: [0.32, 0.52, 0.32],
-              scale: [0.96, 1.06, 0.96],
-            }}
-            transition={{ duration: 8, repeat: Infinity, ease: 'easeInOut' }}
-            className="absolute left-1/2 top-1/2 h-[340px] w-[720px] -translate-x-1/2 -translate-y-1/2 rounded-full blur-[90px]"
-            style={{
-              background:
-                'radial-gradient(ellipse at center, rgba(96,165,250,0.28) 0%, rgba(59,130,246,0.14) 42%, rgba(99,102,241,0.05) 68%, transparent 100%)',
-            }}
-          />
-          <motion.div
-            animate={{
-              x: ['-18%', '18%', '-18%'],
-              opacity: [0.18, 0.36, 0.18],
-            }}
-            transition={{ duration: 12, repeat: Infinity, ease: 'easeInOut' }}
-            className="absolute left-1/2 top-[38%] h-[180px] w-[420px] -translate-x-1/2 -translate-y-1/2 rounded-full blur-[72px]"
-            style={{
-              background:
-                'radial-gradient(ellipse at center, rgba(147,197,253,0.30) 0%, rgba(59,130,246,0.08) 60%, transparent 100%)',
-            }}
-          />
-        </div>
-
-        <Reveal>
-          <h2 className="text-balance text-[30px] font-semibold leading-[1.1] tracking-[-0.035em] sm:text-5xl lg:text-[56px]">
-            Start routing <span className="text-white/45">with precision.</span>
+    <section className="overflow-hidden border-t border-white/[0.06]">
+      <div className="px-4 py-20 sm:px-6 sm:py-28 lg:py-32">
+        <div className="mx-auto grid max-w-[1200px] gap-x-16 gap-y-12 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
+          <h2 className="max-w-[12ch] text-balance text-[34px] font-semibold leading-[1.06] tracking-[-0.035em] text-ink sm:text-5xl lg:text-[60px]">
+            Try it with 500 test TAO.
           </h2>
-          <p className="mx-auto mt-3.5 max-w-[460px] text-pretty text-sm leading-relaxed text-muted sm:mt-4 sm:text-base">
-            Try the sandbox risk-free or sign directly from your local Bittensor coldkey.
-          </p>
-          <div className="mx-auto mt-7 flex max-w-[320px] flex-col items-stretch justify-center gap-2.5 sm:mt-8 sm:max-w-none sm:flex-row sm:items-center sm:gap-3">
-            <Button variant="primary" size="lg" className="w-full sm:w-auto" onClick={() => onNavigate?.('/app/pools')}>
-              Launch Terminal
-            </Button>
-            <Button size="lg" className="w-full sm:w-auto" onClick={() => window.open(githubUrl, '_blank', 'noopener')}>
-              View on GitHub
-            </Button>
-          </div>
-        </Reveal>
+
+          <ul className="divide-y divide-white/[0.12]">
+            <StartOption
+              title="In your browser"
+              description="You get your own sandbox with live testnet prices. There is nothing to install."
+            >
+              <Button variant="primary" size="lg" className="w-full sm:w-44" onClick={() => onNavigate?.('/app/pools')}>
+                Launch Terminal
+              </Button>
+            </StartOption>
+            <StartOption
+              title="On your machine"
+              description="Run Lexeme locally to place orders from your own Bittensor coldkey."
+            >
+              <Button
+                size="lg"
+                className="w-full sm:w-44"
+                onClick={() => window.open(githubUrl, '_blank', 'noopener')}
+              >
+                View on GitHub
+              </Button>
+            </StartOption>
+          </ul>
+        </div>
       </div>
 
       <DotMatrixBanner />
@@ -72,28 +53,28 @@ export function ClosingSection({ onNavigate }: { onNavigate?: Navigate }) {
             <div className="col-span-2 flex flex-col items-start gap-3 md:col-span-1">
               <Logo onClick={() => onNavigate?.('/')} />
               <p className="max-w-[300px] text-xs leading-relaxed text-muted">
-                Non-custodial execution router for Bittensor dTAO. Slice stakes, automate price triggers, and rebalance locally.
+                Stake, unstake and rebalance on Bittensor without moving the price, using a key that stays on your machine.
               </p>
               <div className="mt-1 inline-flex items-center gap-2 text-xs">
                 <span
                   className={
                     chainConnected
-                      ? 'size-1.5 rounded-full bg-positive shadow-[0_0_8px_#5fd08d]'
+                      ? 'size-1.5 rounded-full bg-positive'
                       : backendOnline
                         ? 'size-1.5 rounded-full bg-white/50'
                         : 'size-1.5 rounded-full bg-white/20'
                   }
                   aria-hidden="true"
                 />
-                <span className={chainConnected ? 'text-positive' : 'text-muted'}>
-                  {chainConnected ? 'Subtensor Connected' : backendOnline ? 'Local Engine' : 'Offline'}
+                <span className="text-muted">
+                  {chainConnected ? 'Connected to testnet' : backendOnline ? 'Testnet unreachable' : 'Offline'}
                 </span>
               </div>
             </div>
 
             {/* Terminal pages */}
             <div>
-              <h3 className="text-xs font-semibold uppercase tracking-[0.08em] text-ink/90">Terminal</h3>
+              <h3 className="text-[13px] font-medium text-ink">Terminal</h3>
               <ul className="mt-3.5 flex flex-col gap-2.5 text-[13px] text-muted">
                 {landingPages.map((page) => (
                   <li key={page.route}>
@@ -111,7 +92,7 @@ export function ClosingSection({ onNavigate }: { onNavigate?: Navigate }) {
 
             {/* Ecosystem & Docs links */}
             <div>
-              <h3 className="text-xs font-semibold uppercase tracking-[0.08em] text-ink/90">Resources</h3>
+              <h3 className="text-[13px] font-medium text-ink">Resources</h3>
               <ul className="mt-3.5 flex flex-col gap-2.5 text-[13px] text-muted">
                 <li>
                   <a
@@ -157,12 +138,22 @@ export function ClosingSection({ onNavigate }: { onNavigate?: Navigate }) {
             </div>
           </div>
 
-          <div className="mt-10 flex flex-col items-center justify-between gap-3 border-t border-white/[0.06] pt-6 text-xs text-muted sm:flex-row">
-            <p>© 2026 Lexeme. All rights reserved.</p>
-            <p className="text-muted/80">Non-custodial · Local SR25519 signing</p>
-          </div>
+          <p className="mt-12 text-xs text-muted">© 2026 Lexeme</p>
         </div>
       </footer>
     </section>
+  )
+}
+
+/** One way to begin, with the button that does it. */
+function StartOption({ title, description, children }: { title: string; description: string; children: React.ReactNode }) {
+  return (
+    <li className="flex flex-col gap-5 py-7 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between sm:gap-10">
+      <div>
+        <h3 className="text-[19px] font-semibold leading-snug tracking-[-0.02em] text-ink">{title}</h3>
+        <p className="mt-1.5 max-w-[42ch] text-pretty text-[15px] leading-relaxed text-muted">{description}</p>
+      </div>
+      {children}
+    </li>
   )
 }

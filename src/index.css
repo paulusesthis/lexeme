@@ -106,3 +106,58 @@
     transition-duration: 1ms !important;
   }
 }
+
+/* Uncovers its content left to right in equal steps, like an order filling slice by slice. */
+@layer components {
+  .lx-sliced-in {
+    clip-path: inset(0 100% 0 0);
+    transition: clip-path 1.4s steps(14, end);
+  }
+
+  .lx-sliced-in[data-lit='true'] {
+    clip-path: inset(0);
+  }
+}
+
+/* Range slider: a thin track, filled to --fill, with a 24px touch target. */
+@layer components {
+  .lx-range {
+    height: 24px;
+    appearance: none;
+    background: transparent;
+    touch-action: pan-y;
+  }
+
+  .lx-range::-webkit-slider-runnable-track {
+    height: 2px;
+    background: linear-gradient(to right, var(--color-ink) var(--fill), rgb(255 255 255 / 0.18) var(--fill));
+  }
+
+  .lx-range::-moz-range-track {
+    height: 2px;
+    background: linear-gradient(to right, var(--color-ink) var(--fill), rgb(255 255 255 / 0.18) var(--fill));
+  }
+
+  .lx-range::-webkit-slider-thumb {
+    appearance: none;
+    width: 18px;
+    height: 18px;
+    margin-top: -8px;
+    border-radius: 9999px;
+    background: var(--color-ink);
+    cursor: grab;
+  }
+
+  .lx-range::-moz-range-thumb {
+    width: 18px;
+    height: 18px;
+    border: 0;
+    border-radius: 9999px;
+    background: var(--color-ink);
+    cursor: grab;
+  }
+
+  .lx-range:active::-webkit-slider-thumb {
+    cursor: grabbing;
+  }
+}
