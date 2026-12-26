@@ -22,7 +22,7 @@ export function OrderOutcome({ quote, amountTao, liquidityTao, order, slices }: 
 
   if (slices.length === 0) {
     return (
-      <p className="max-w-[40ch] text-pretty text-[19px] leading-[1.4] tracking-[-0.015em] text-muted sm:text-[22px]">
+      <p className="max-w-[40ch] text-pretty text-[17px] leading-[1.4] tracking-[-0.015em] text-muted sm:text-[22px]">
         {quote.slices > MAX_SLICES
           ? 'This order is too large for this pool, even in slices. Lower the amount or raise the slippage cap.'
           : 'Enter an amount to see what it costs to send at once, and what slicing saves.'}
@@ -156,7 +156,7 @@ function Approach({
   return (
     <div className={cn('min-w-0', className)}>
       <p className="text-sm text-muted">{label}</p>
-      <p className="-ml-[0.05em] mt-2 text-[34px] font-semibold leading-none tracking-[-0.035em] sm:text-[60px]">
+      <p className="-ml-[0.05em] mt-2 text-[28px] font-semibold leading-none tracking-[-0.035em] sm:text-[60px]">
         {formatImpact(pct)}
       </p>
       <p className="mt-3 text-sm text-muted">

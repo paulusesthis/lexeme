@@ -10,9 +10,9 @@ import type { AppRoute, Navigate } from '../../types/routes'
 import { CliDialog } from './components/CliDialog'
 import { ClosingSection } from './components/ClosingSection'
 import { Eclipse } from './components/Eclipse'
-import { FeatureGrid } from './components/FeatureGrid'
 import { MobileMenu } from './components/MobileMenu'
 import { Showcase } from './components/Showcase'
+import { SliceSection } from './components/SliceSection'
 import { landingPages } from './components/landingPages'
 
 type Props = Partial<typeof args> & { onNavigate?: Navigate }
@@ -86,8 +86,8 @@ export default function Landing(props: Props) {
             </FadeIn>
             <FadeIn delay={0.07} y={10}>
               <p className="mx-auto mt-4 max-w-[560px] text-pretty text-[15px] leading-relaxed text-ink/70 sm:mt-5 sm:text-[17px]">
-                Non-custodial TWAP execution, automated price triggers, and multi-subnet basket rebalancing directly from
-                your local coldkey.
+                Slice big stakes, set price targets and rebalance across subnets.{' '}
+                <span className="sm:block">Your key never leaves your machine.</span>
               </p>
             </FadeIn>
             <FadeIn delay={0.13} y={8}>
@@ -106,7 +106,7 @@ export default function Landing(props: Props) {
           </FadeIn>
         </Eclipse>
 
-        <FeatureGrid />
+        <SliceSection />
         <ClosingSection onNavigate={onNavigate} />
       </main>
 

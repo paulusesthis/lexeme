@@ -11,7 +11,7 @@ export function CostSentence({ quote, amountTao, className }: { quote: TradeQuot
   return (
     <p
       className={cn(
-        'min-h-[4.2em] text-pretty text-[19px] leading-[1.4] tracking-[-0.015em] text-muted sm:min-h-[2.8em] sm:text-[22px]',
+        'min-h-[4.2em] text-pretty text-[17px] leading-[1.4] tracking-[-0.015em] text-muted sm:min-h-[2.8em] sm:text-[22px]',
         className
       )}
     >

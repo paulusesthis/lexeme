@@ -75,7 +75,7 @@ export default function Portfolio({ network = 'testnet', onNetworkChange, onNavi
         <LoadingState>Reading your balances</LoadingState>
       ) : (
         <>
-          <p className="text-[40px] font-semibold leading-none tracking-[-0.035em] tabular-nums sm:text-[60px]">
+          <p className="text-[32px] font-semibold leading-none tracking-[-0.035em] tabular-nums sm:text-[60px]">
             {formatNumber(totalTao, 2)} <span className="text-muted">TAO</span>
           </p>
 
@@ -148,10 +148,10 @@ export default function Portfolio({ network = 'testnet', onNetworkChange, onNavi
                   <tbody>
                     {positions.map(({ netuid, amountTao, subnet, share }, i) => (
                       <Tr key={netuid}>
-                        <Td className="h-16 text-[15px]">
-                          <span className="flex items-center gap-3">
+                        <Td className="h-16 text-[15px] max-lg:w-full max-lg:max-w-0">
+                          <span className="flex min-w-0 items-center gap-3">
                             <Swatch className={shade(i)} />
-                            <SubnetName logo netuid={netuid} />
+                            <SubnetName logo netuid={netuid} className="min-w-0" />
                           </span>
                         </Td>
                         <Td numeric>
@@ -173,7 +173,7 @@ export default function Portfolio({ network = 'testnet', onNetworkChange, onNavi
                         <Td numeric className="max-sm:hidden">
                           {formatPct(subnet.netApy)}
                         </Td>
-                        <Td className="w-px pl-6 text-right">
+                        <Td className="w-px text-right sm:pl-6">
                           <span className="inline-flex gap-1">
                             <Button
                               size="sm"

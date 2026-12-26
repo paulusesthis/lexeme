@@ -14,7 +14,7 @@ export function ClosingSection({ onNavigate }: { onNavigate?: Navigate }) {
     <section className="overflow-hidden border-t border-white/[0.06]">
       <div className="px-4 py-20 sm:px-6 sm:py-28 lg:py-32">
         <div className="mx-auto grid max-w-[1200px] gap-x-16 gap-y-12 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
-          <h2 className="max-w-[12ch] text-balance text-[34px] font-semibold leading-[1.06] tracking-[-0.035em] text-ink sm:text-5xl lg:text-[60px]">
+          <h2 className="max-w-[12ch] text-balance text-[26px] font-semibold leading-[1.1] sm:leading-[1.06] tracking-[-0.035em] text-ink sm:text-5xl lg:text-[60px]">
             Try it with 500 test TAO.
           </h2>
 
@@ -51,10 +51,7 @@ export function ClosingSection({ onNavigate }: { onNavigate?: Navigate }) {
             {/* Brand + live status */}
             <div className="col-span-2 flex flex-col items-start gap-3 md:col-span-1">
               <Logo onClick={() => onNavigate?.('/')} />
-              <p className="max-w-[300px] text-xs leading-relaxed text-muted">
-                Stake, unstake and rebalance on Bittensor without moving the price, using a key that stays on your machine.
-              </p>
-              <ChainStatus className="mt-1" />
+              <ChainStatus />
             </div>
 
             {/* Terminal pages */}
@@ -135,7 +132,7 @@ function StartOption({ title, description, children }: { title: string; descript
   return (
     <li className="flex flex-col gap-5 py-7 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between sm:gap-10">
       <div>
-        <h3 className="text-[19px] font-semibold leading-snug tracking-[-0.02em] text-ink">{title}</h3>
+        <h3 className="text-[17px] sm:text-[19px] font-semibold leading-snug tracking-[-0.02em] text-ink">{title}</h3>
         <p className="mt-1.5 max-w-[42ch] text-pretty text-[15px] leading-relaxed text-muted">{description}</p>
       </div>
       {children}

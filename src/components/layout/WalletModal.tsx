@@ -82,7 +82,7 @@ export function WalletModal({ open, onClose }: Props) {
       >
         <div className="flex items-start justify-between gap-4 px-5 pt-5 sm:px-6 sm:pt-6">
           <div>
-            <h2 id="wallet-modal-title" className="text-[19px] font-semibold tracking-[-0.02em] text-ink">
+            <h2 id="wallet-modal-title" className="text-[17px] sm:text-[19px] font-semibold tracking-[-0.02em] text-ink">
               Trade from
             </h2>
             <p className="mt-1 text-sm text-muted">Orders use whichever wallet is selected here.</p>

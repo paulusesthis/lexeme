@@ -30,7 +30,7 @@ export function AppShell({ title, description, actions, children }: Props) {
     <main className="mx-auto max-w-[1248px] px-4 pb-24 pt-8 sm:px-6 sm:pt-12">
       <div className="mb-8 flex flex-wrap items-end justify-between gap-x-6 gap-y-5 sm:mb-10">
         <div className="min-w-0">
-          <h1 className="text-[28px] font-semibold leading-[1.1] tracking-[-0.03em] sm:text-[36px]">{title}</h1>
+          <h1 className="text-2xl font-semibold leading-[1.1] tracking-[-0.03em] sm:text-[36px]">{title}</h1>
           {description && <p className="mt-2.5 max-w-[76ch] text-pretty text-[15px] leading-relaxed text-muted">{description}</p>}
         </div>
         {actions}

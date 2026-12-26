@@ -85,7 +85,7 @@ export function MobileMenu({ open, onOpenChange, onNavigate, onInstall }: Props)
                   onClick={() => go(page.route)}
                   className="group block w-full py-3 text-left -outline-offset-2"
                 >
-                  <span className="block text-[21px] font-semibold leading-7 tracking-[-0.025em] text-ink transition-[color] duration-150 group-active:text-accent-soft">
+                  <span className="block text-[19px] font-semibold leading-7 tracking-[-0.025em] text-ink transition-[color] duration-150 group-active:text-accent-soft">
                     {page.label}
                   </span>
                   <span className="block text-sm leading-5 text-muted">{does[page.route]}</span>
