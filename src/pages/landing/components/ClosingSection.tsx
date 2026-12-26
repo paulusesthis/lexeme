@@ -2,15 +2,14 @@ import React from 'react'
 
 import { Button } from '../../../components/ui/Button'
 import { Logo } from '../../../components/ui/Logo'
-import { useTaoRoute } from '../../../context/TaoRouteContext'
-import { githubUrl } from '../../../data/mockData'
+import { demoVideoUrl, githubUrl } from '../../../data/mockData'
 import type { Navigate } from '../../../types/routes'
 
+import { ChainStatus } from './ChainStatus'
 import { DotMatrixBanner } from './DotMatrixBanner'
 import { landingPages } from './landingPages'
 
 export function ClosingSection({ onNavigate }: { onNavigate?: Navigate }) {
-  const { chainConnected, backendOnline } = useTaoRoute()
   return (
     <section className="overflow-hidden border-t border-white/[0.06]">
       <div className="px-4 py-20 sm:px-6 sm:py-28 lg:py-32">
@@ -55,21 +54,7 @@ export function ClosingSection({ onNavigate }: { onNavigate?: Navigate }) {
               <p className="max-w-[300px] text-xs leading-relaxed text-muted">
                 Stake, unstake and rebalance on Bittensor without moving the price, using a key that stays on your machine.
               </p>
-              <div className="mt-1 inline-flex items-center gap-2 text-xs">
-                <span
-                  className={
-                    chainConnected
-                      ? 'size-1.5 rounded-full bg-positive'
-                      : backendOnline
-                        ? 'size-1.5 rounded-full bg-white/50'
-                        : 'size-1.5 rounded-full bg-white/20'
-                  }
-                  aria-hidden="true"
-                />
-                <span className="text-muted">
-                  {chainConnected ? 'Connected to testnet' : backendOnline ? 'Testnet unreachable' : 'Offline'}
-                </span>
-              </div>
+              <ChainStatus className="mt-1" />
             </div>
 
             {/* Terminal pages */}
@@ -106,7 +91,7 @@ export function ClosingSection({ onNavigate }: { onNavigate?: Navigate }) {
                 </li>
                 <li>
                   <a
-                    href="https://www.youtube.com/watch?v=VfdHOmC1_KE"
+                    href={demoVideoUrl}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="transition-colors duration-150 hover:text-ink"

@@ -3,6 +3,7 @@ import { ChevronDown, Search } from 'lucide-react'
 
 import { useTaoRoute } from '../../context/TaoRouteContext'
 import { cn } from '../../lib/cn'
+import { isTouch } from '../../lib/touch'
 import { LockedPill } from '../ui/Pill'
 import { SubnetLogo } from '../ui/SubnetLogo'
 import { formatNumber, formatTao, subnetLabel } from '../../lib/format'
@@ -96,7 +97,7 @@ export function SubnetList({ subnets, locked = [], selected, staked, onPick, onC
           aria-hidden="true"
         />
         <input
-          autoFocus
+          autoFocus={!isTouch()}
           role="combobox"
           aria-expanded="true"
           aria-controls={`${id}-list`}

@@ -3,6 +3,7 @@ import { ChevronDown, Search } from 'lucide-react'
 
 import { api, type ValidatorResponse } from '../../lib/api'
 import { cn } from '../../lib/cn'
+import { isTouch } from '../../lib/touch'
 import { formatPct } from '../../lib/format'
 import type { NetworkId } from '../../data/mockData'
 import { LogoLoader } from '../ui/LogoLoader'
@@ -177,7 +178,7 @@ function ValidatorList({
       <div className="relative border-b border-line">
         <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" aria-hidden="true" />
         <input
-          autoFocus
+          autoFocus={!isTouch()}
           role="combobox"
           aria-expanded="true"
           aria-controls={`${id}-list`}

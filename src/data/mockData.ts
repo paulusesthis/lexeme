@@ -96,6 +96,7 @@ export function startingAmount(network: NetworkId, chosenTao?: number) {
 
 /** Placeholder until the repository is public. */
 export const githubUrl = 'https://github.com/paulusesthis/lexeme'
+export const demoVideoUrl = 'https://www.youtube.com/watch?v=LNZxBYias_c'
 
 export type InstallTarget = 'cli' | 'sdk'
 

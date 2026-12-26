@@ -1,16 +1,17 @@
 import React, { useEffect, useState } from 'react'
-import { Menu, X } from 'lucide-react'
 
 import { Button } from '../../components/ui/Button'
 import { Logo } from '../../components/ui/Logo'
 import { FadeIn } from '../../components/ui/Motion'
 import { githubUrl } from '../../data/mockData'
+import { cn } from '../../lib/cn'
 import type { AppRoute, Navigate } from '../../types/routes'
 
 import { CliDialog } from './components/CliDialog'
 import { ClosingSection } from './components/ClosingSection'
 import { Eclipse } from './components/Eclipse'
 import { FeatureGrid } from './components/FeatureGrid'
+import { MobileMenu } from './components/MobileMenu'
 import { Showcase } from './components/Showcase'
 import { landingPages } from './components/landingPages'
 
@@ -28,7 +29,12 @@ export default function Landing(props: Props) {
 
   return (
     <div className="min-h-screen overflow-x-clip bg-canvas font-sans text-ink">
-      <header className="sticky top-0 z-30 border-b border-white/[0.06] bg-canvas/75 backdrop-blur-md">
+      <header
+        className={cn(
+          'sticky top-0 z-30 border-b border-white/[0.06] backdrop-blur-md',
+          showMenu ? 'bg-canvas max-lg:border-white/[0.08]' : 'bg-canvas/75'
+        )}
+      >
         <div className="mx-auto flex h-14 max-w-[1248px] items-center justify-between gap-4 px-4 sm:px-6">
           <Logo />
 
@@ -64,44 +70,13 @@ export default function Landing(props: Props) {
               </svg>
               <span>GitHub</span>
             </a>
-            <Button
-              size="sm"
-              className="w-8 rounded-full px-0 lg:hidden"
-              aria-label={showMenu ? 'Close menu' : 'Open menu'}
-              aria-expanded={showMenu}
-              onClick={() => setShowMenu(!showMenu)}
-            >
-              {showMenu ? <X className="size-3.5" /> : <Menu className="size-3.5" />}
-            </Button>
+            <MobileMenu open={showMenu} onOpenChange={setShowMenu} onNavigate={onNavigate} onInstall={() => setShowCli(true)} />
           </div>
         </div>
-        {showMenu && (
-          <nav
-            aria-label="Main"
-            className="absolute inset-x-0 top-full border-y border-line bg-canvas/95 px-4 py-2 backdrop-blur-md sm:px-6 lg:hidden"
-          >
-            {landingPages.map((page) => (
-              <button
-                key={page.route}
-                type="button"
-                onClick={() => {
-                  setShowMenu(false)
-                  onNavigate?.(page.route)
-                }}
-                className="block h-11 w-full border-b border-white/[0.05] text-left text-[15px] font-medium text-ink last:border-b-0"
-              >
-                {page.label}
-              </button>
-            ))}
-            <div className="flex items-center gap-2 py-3 text-xs font-medium text-muted sm:hidden">
-              <span className="size-1.5 rounded-full bg-[#60a5fa] shadow-[0_0_8px_#60a5fa]" aria-hidden="true" />
-              Testnet Live
-            </div>
-          </nav>
-        )}
       </header>
 
-      <main>
+      {/* Nothing behind the open menu can be reached with a keyboard or screen reader. */}
+      <main {...(showMenu ? { inert: '' } : {})}>
         <Eclipse className="px-4 pb-16 pt-12 sm:px-6 sm:pb-20 sm:pt-24 lg:pb-28">
           <div className="mx-auto max-w-[760px] text-center">
             <FadeIn y={12}>

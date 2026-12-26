@@ -2,7 +2,7 @@
 
 **Stake, unstake and rebalance on Bittensor subnets without losing TAO to slippage.** Lexeme splits a large trade into slices that each stay under a cap you set, then signs them on your own machine with your own coldkey.
 
-**[Live demo](https://uselexeme.vercel.app)** (nothing to install) | **[Demo video](https://www.youtube.com/watch?v=VfdHOmC1_KE)**
+**[Live demo](https://uselexeme.vercel.app)** (nothing to install) | **[Demo video](https://www.youtube.com/watch?v=LNZxBYias_c)**
 
 ![The TWAP Router comparing one large stake with the same stake sent in slices](docs/images/twap.png)
 
