@@ -2,9 +2,9 @@ import asyncio
 
 import pytest
 
-from taoroute.amm import price_impact_pct, quote_trade
+from taoroute.amm import plan_rebalance, price_impact_pct, quote_trade, walk_pool
 from taoroute.errors import LexemeError, SlippageExceeded
-from taoroute.models import SubnetPool
+from taoroute.models import SubnetPool, TargetWeight
 from taoroute.subtensor_client import (
     RAO, StakePosition, build_stake_call, chain_error, decode_stake_info, pick_unstake_position,
     submission_error,
@@ -106,3 +106,28 @@ def test_uncertain_submissions_warn_about_trading_twice():
     assert str(refused) == "The network refused this transaction: balance too low"
     assert "traded twice" in str(submission_error(Exception("socket closed")))
     assert "traded twice" in str(submission_error(Exception({"code": -32000, "message": "timeout"})))
+
+
+@pytest.mark.parametrize("direction", ["stake", "unstake"])
+def test_slicing_never_claims_to_make_an_order_cheaper(direction):
+    """Slices that follow each other through one pool add up to exactly the cost quoted for the whole order."""
+    pool = SubnetPool(netuid=1, name="x", alphaPrice=0.02, liquidityTao=1146)
+    once, sliced = quote_trade(pool, 50, slices=1), quote_trade(pool, 50)
+    assert sliced.slices == 9 and sliced.slicePct < 0.5
+    assert (sliced.costPct, sliced.costTao) == (once.costPct, once.costTao) == (4.181, 2.0903)
+
+    amounts = [50 / 9] * 9
+    fills = walk_pool(0.02, 1146, amounts, direction)
+    if direction == "stake":
+        kept = sum(tao / price for tao, (price, _) in zip(amounts, fills)) * 0.02  # Alpha bought, at the price before the order
+    else:
+        kept = sum(tao / 0.02 * price for tao, (price, _) in zip(amounts, fills))  # TAO received for Alpha that was worth 50
+    assert 50 - kept == pytest.approx(once.costTao, abs=1e-4)
+
+
+def test_rebalance_cost_covers_both_pools_and_every_leg():
+    pools = {n: SubnetPool(netuid=n, name="x", alphaPrice=0.02, liquidityTao=1000) for n in (1, 2, 3)}
+    plan = plan_rebalance({1: 100.0}, [TargetWeight(netuid=2, pct=50), TargetWeight(netuid=3, pct=50)], pools)
+    # 100 leaves one pool, and 50 enters each of the other two.
+    expected = 100 * 100 / 1100 + 2 * 50 * 50 / 1050
+    assert plan.totalMoveTao == 100 and plan.estSlippageCostTao == pytest.approx(expected, abs=0.01)

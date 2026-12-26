@@ -69,19 +69,11 @@ export const stakedByNetuid: Record<number, number> = { 1: 199.78, 64: 99.89, 18
 
 // ---------------------------------------------------------- Worked example
 
-/**
- * The one trade every page tells its story with: 50 TAO into SN1 Apex.
- * These equal quoteTrade(1146, 50) in shared/lib/trade.ts; change them together.
- */
+/** The order shown before anyone picks their own. SN2 has a pool on both networks that can take it. */
 export const exampleTrade = {
-  netuid: 1,
+  netuid: 2,
   amountTao: 50,
-  slices: 10,
   maxSlippagePct: 0.5,
-  instantPct: 4.18,
-  twapPct: 0.44,
-  savedPct: 3.7,
-  savedTao: 1.87,
 }
 
 /** The order size each network opens with. Finney's pools are far deeper, so a small order shows nothing there. */

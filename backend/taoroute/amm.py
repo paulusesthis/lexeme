@@ -3,7 +3,7 @@ from __future__ import annotations
 import math
 from typing import Optional
 
-from .config import CARRY_FACTOR, MIN_TWAP_SLICES
+from .config import MIN_TWAP_SLICES, SLICE_MARGIN
 from .models import RebalanceLeg, RebalancePlan, SubnetPool, TargetWeight, TradeQuote
 
 
@@ -12,6 +12,30 @@ def price_impact_pct(liquidity_tao: float, amount_tao: float) -> float:
     if amount_tao <= 0 or liquidity_tao <= 0:
         return 0.0
     return (amount_tao / (liquidity_tao + amount_tao)) * 100.0
+
+
+def slippage_tao(liquidity_tao: float, amount_tao: float) -> float:
+    """TAO an order loses to slippage in one pool."""
+    return amount_tao * price_impact_pct(liquidity_tao, amount_tao) / 100.0
+
+
+def walk_pool(price: float, liquidity_tao: float, amounts_tao: list[float], direction: str) -> list[tuple[float, float]]:
+    """
+    (fill price, slippage percent) of each slice when nobody else trades in between.
+    Every slice starts at the price the one before it left behind.
+    """
+    fills = []
+    liquidity_tao = max(1e-6, liquidity_tao)
+    traded = 0.0
+    for amount in amounts_tao:
+        slip = price_impact_pct(liquidity_tao + traded, amount)
+        moved = (1.0 + traded / liquidity_tao) ** 2
+        if direction == "unstake":
+            fills.append((price / moved * (1.0 - slip / 100.0), slip))
+        else:
+            fills.append((price * moved / (1.0 - slip / 100.0), slip))
+        traded += amount
+    return fills
 
 
 def stake_limit_price(spot: float, max_slippage_pct: float) -> float:
@@ -41,11 +65,16 @@ def quote_trade(
     max_slippage_pct: float = 0.5,
     slices: Optional[int] = None,
 ) -> TradeQuote:
-    """Compare instant market swap vs. slippage-capped TWAP and compute Net APY / break-even."""
+    """
+    What an order costs and how many slices keep each one under the cap.
+
+    The cost is for the whole order and assumes nobody else trades while it runs. Slicing does not
+    lower it: on mainnet most pool prices stay where a trade leaves them.
+    """
     amount = max(0.0, float(amount_tao))
     liq = max(1e-6, float(pool.liquidityTao))
 
-    cap = max(0.01, float(max_slippage_pct)) / 100.0 / (1.0 + CARRY_FACTOR)
+    cap = max(0.01, float(max_slippage_pct)) / 100.0 / (1.0 + SLICE_MARGIN)
     cap = min(cap, 0.95)
     largest_slice = (liq * cap) / (1.0 - cap)
 
@@ -57,14 +86,10 @@ def quote_trade(
         count = max(MIN_TWAP_SLICES, math.ceil(amount / max(largest_slice, 1e-6)))
 
     slice_tao = amount / count if count > 0 else 0.0
-    instant_pct = price_impact_pct(liq, amount)
-    carry = 1.0 + CARRY_FACTOR if count > 1 else 1.0
-    twap_pct = min(instant_pct, price_impact_pct(liq, slice_tao) * carry)
-    saved_pct = max(0.0, instant_pct - twap_pct)
-    saved_tao = (amount * saved_pct) / 100.0
+    cost_pct = price_impact_pct(liq, amount)
 
     # Round-trip (entry + exit) slippage cost against annual net APY
-    round_trip_pct = twap_pct * 2.0
+    round_trip_pct = cost_pct * 2.0
     effective_net_apy = None if pool.netApy is None else round(max(0.0, pool.netApy - round_trip_pct), 2)
     break_even_days = round(round_trip_pct / (pool.netApy / 365.0), 1) if pool.netApy else None
 
@@ -75,10 +100,9 @@ def quote_trade(
         alphaPrice=pool.alphaPrice,
         slices=count,
         sliceTao=round(slice_tao, 4),
-        instantPct=round(instant_pct, 3),
-        twapPct=round(twap_pct, 3),
-        savedPct=round(saved_pct, 3),
-        savedTao=round(saved_tao, 4),
+        costPct=round(cost_pct, 3),
+        costTao=round(slippage_tao(liq, amount), 4),
+        slicePct=round(price_impact_pct(liq, slice_tao), 3),
         roundTripSlippagePct=round(round_trip_pct, 3),
         effectiveNetApy=effective_net_apy,
         breakEvenDays=break_even_days,
@@ -91,7 +115,7 @@ def plan_rebalance(
     pools_by_netuid: dict[int, SubnetPool],
     max_slippage_pct: float = 0.5,
 ) -> RebalancePlan:
-    """Compute minimal low-slippage move legs to bring current stakes to target percentages."""
+    """Compute the fewest moves that bring current stakes to target percentages, and what they cost."""
     total_staked = sum(max(0.0, v) for v in staked_by_netuid.values())
     if total_staked <= 0 or not targets:
         return RebalancePlan(
@@ -128,6 +152,7 @@ def plan_rebalance(
             underweight.append([nid, -delta])
 
     legs: list[RebalanceLeg] = []
+    traded: dict[int, float] = {}  # TAO already moved through each pool, which later legs pay for
     i = 0
     j = 0
     while i < len(overweight) and j < len(underweight):
@@ -148,14 +173,19 @@ def plan_rebalance(
             alphaPrice=0.02,
             liquidityTao=bottleneck_liq,
         )
-        # Estimate combined leg slippage conservatively
         q = quote_trade(
             dummy_pool.model_copy(update={"liquidityTao": bottleneck_liq}),
             move,
             max_slippage_pct=max_slippage_pct,
         )
         leg_slices = q.slices
-        est_slip = round(price_impact_pct(bottleneck_liq, move / leg_slices) * 1.4, 3)
+        lost_tao = 0.0
+        for nid, pool in ((from_nid, from_pool), (to_nid, to_pool)):
+            liq = pool.liquidityTao if pool else 1000.0
+            before = traded.get(nid, 0.0)
+            lost_tao += slippage_tao(liq, before + move) - slippage_tao(liq, before)
+            traded[nid] = before + move
+        est_slip = round(lost_tao / move * 100.0, 3)
 
         legs.append(
             RebalanceLeg(

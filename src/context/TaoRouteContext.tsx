@@ -20,7 +20,6 @@ type CachedSnapshot = {
   wallet: WalletResponse
   jobs: Job[]
   watchers: Watcher[]
-  slippageSaved30dTao: number
 }
 
 /** A saved copy older than this would visibly rearrange itself once fresh data lands, so the loader is shown instead. */
@@ -99,7 +98,6 @@ type TaoRouteContextValue = {
   wallet: WalletResponse
   jobs: Job[]
   watchers: Watcher[]
-  slippageSaved30dTao: number
   /** False while the backend is only able to show sample prices. */
   pricesLive: boolean
   /** The last action that failed, in words the user can act on. */
@@ -207,7 +205,6 @@ export function TaoRouteProvider({
   )
   const [jobData, setJobs] = useState<Job[]>(initialCache?.jobs ?? [])
   const [watcherData, setWatchers] = useState<Watcher[]>(initialCache?.watchers ?? [])
-  const [slippageSaved30dTao, setSlippageSaved30dTao] = useState(initialCache?.slippageSaved30dTao ?? 0)
   const [actionError, setActionError] = useState<string | null>(null)
   const requestIdRef = useRef(0)
   const activeNetworkRef = useRef<NetworkId>(network)
@@ -243,7 +240,6 @@ export function TaoRouteProvider({
       writeWalletHint(liveWallet)
       setJobs(liveJobs)
       setWatchers(liveWatchers)
-      setSlippageSaved30dTao(liveStats.slippageSaved30dTao)
       setLoading(false)
 
       writeCache(targetNetwork, {
@@ -254,7 +250,6 @@ export function TaoRouteProvider({
         wallet: nextWallet,
         jobs: liveJobs,
         watchers: liveWatchers,
-        slippageSaved30dTao: liveStats.slippageSaved30dTao,
       })
       return liveWallet.balancesLive
     } catch {
@@ -279,7 +274,6 @@ export function TaoRouteProvider({
       setSubnets(cached.subnets)
       setJobs(cached.jobs)
       setWatchers(cached.watchers)
-      setSlippageSaved30dTao(cached.slippageSaved30dTao)
       setWallet((prev) =>
         cached.wallet && cached.wallet.mode === prev.mode && cached.wallet.walletName === prev.walletName
           ? cached.wallet
@@ -290,7 +284,6 @@ export function TaoRouteProvider({
       setSubnets([])
       setJobs([])
       setWatchers([])
-      setSlippageSaved30dTao(0)
       setWallet((prev) => withoutBalances(prev, network))
     }
     // Each refresh is scheduled after the last one ends. On a fixed interval, a slow one was thrown away by the next.
@@ -469,7 +462,6 @@ export function TaoRouteProvider({
         wallet,
         jobs,
         watchers,
-        slippageSaved30dTao,
         pricesLive,
         actionError,
         clearActionError: () => setActionError(null),

@@ -19,9 +19,7 @@ export type PlanStep = {
   action: 'Unstake' | 'Stake'
   amountTao: number
   slices: number
-  slippagePct: number
   costTao: number
-  savedTao: number
 }
 
 export function totalPct(targets: TargetWeight[]) {
@@ -84,9 +82,7 @@ export function buildPlan(rows: DriftRow[], totalStaked = 0, liveSubnets: Subnet
         action: driftPct > 0 ? 'Unstake' : 'Stake',
         amountTao,
         slices: quote.slices,
-        slippagePct: quote.twapPct,
-        costTao: (amountTao * quote.twapPct) / 100,
-        savedTao: quote.savedTao,
+        costTao: quote.costTao,
       }
     })
 }

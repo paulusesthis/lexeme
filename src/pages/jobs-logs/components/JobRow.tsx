@@ -23,6 +23,8 @@ export function JobRow({ job, open, onToggle, onStatusChange }: Props) {
   const filled = job.log.reduce((sum, slice) => sum + slice.amountTao, 0)
   const average = averageSlippage(job)
   const slippage = average === null ? '—' : average < 0.005 ? '0.00%' : `-${average.toFixed(2)}%`
+  // Each slice is measured from the price it met, so this is not the cost of the whole order.
+  const measure = job.totalSlices > 1 ? 'slippage per slice' : 'slippage'
   const status = statuses[job.status]
 
   const closeConfirm = () => {
@@ -32,7 +34,7 @@ export function JobRow({ job, open, onToggle, onStatusChange }: Props) {
 
   return (
     <li>
-      <div className="group relative grid grid-cols-1 items-center gap-x-8 gap-y-4 py-5 md:grid-cols-[minmax(0,1fr)_280px] lg:grid-cols-[minmax(0,1fr)_220px_96px_168px]">
+      <div className="group relative grid grid-cols-1 items-center gap-x-8 gap-y-4 py-5 md:grid-cols-[minmax(0,1fr)_280px] lg:grid-cols-[minmax(0,1fr)_220px_112px_168px]">
         <div className="flex min-w-0 items-start gap-3">
           <button
             id={`${job.id}-toggle`}
@@ -65,13 +67,13 @@ export function JobRow({ job, open, onToggle, onStatusChange }: Props) {
           <p className="mt-2.5 text-[13px] tabular-nums text-muted">
             {job.log.length} of {job.totalSlices} {job.totalSlices === 1 ? 'slice' : 'slices'}{' '}
             {job.status === 'dry-run' ? 'simulated' : 'filled'}
-            {average !== null && <span className="lg:hidden">, {slippage} slippage</span>}
+            {average !== null && <span className="lg:hidden">, {slippage} {measure}</span>}
           </p>
         </div>
 
         <p className="text-right text-sm tabular-nums text-ink max-lg:hidden">
           {slippage}
-          <span className="mt-0.5 block text-[13px] text-muted">slippage</span>
+          <span className="mt-0.5 block text-[13px] text-muted">{measure}</span>
         </p>
 
         <div className={cn('relative z-10 flex justify-end gap-1', !active && 'max-lg:hidden')}>

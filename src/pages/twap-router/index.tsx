@@ -99,7 +99,7 @@ export default function TwapRouter(props: Props) {
   const quote = quoteTrade(liquidityTao, amountTao, {
     maxSlippagePct: order.maxSlippagePct,
   })
-  const slices = buildSchedule(quote, order, status, currentBlock)
+  const slices = buildSchedule(quote, liquidityTao, order, status, currentBlock)
 
   const runOrder = async (dryRun: boolean) => {
     // A second click before the first order is placed must not place another.

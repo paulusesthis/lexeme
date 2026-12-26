@@ -69,7 +69,6 @@ export default function Rebalancer(props: Props) {
   // Untouched targets are the current weights rounded to whole percents. Rounding is not a reason to trade.
   const steps = sameTargets(targets, currentTargets) ? [] : buildPlan(drift, wallet.stakedTao, subnets)
   const cost = steps.reduce((sum, step) => sum + step.costTao, 0)
-  const saved = steps.reduce((sum, step) => sum + step.savedTao, 0)
 
   const run = async (dryRun: boolean) => {
     // A second click before the first rebalance is placed must not place another.
@@ -147,13 +146,8 @@ export default function Rebalancer(props: Props) {
                     'Move a target to see the trades it takes.'
                   ) : (
                     <>
-                      Costs about <Figure>{formatTao(cost)}</Figure> in slippage
-                      {saved >= 0.005 && (
-                        <>
-                          , <Figure className="text-positive">{formatTao(saved)}</Figure> less than trading all at once
-                        </>
-                      )}
-                      . Each slice stays under {DEFAULT_REBALANCE_SLIPPAGE_PCT}%, and goes to the recommended validator on
+                      Costs about <span className="whitespace-nowrap tabular-nums text-ink">{formatTao(cost)}</span> in
+                      slippage. Each slice stays under {DEFAULT_REBALANCE_SLIPPAGE_PCT}%, and goes to the recommended validator on
                       its new subnet.
                     </>
                   )}
@@ -185,10 +179,6 @@ function Key({ className, children }: { className: string; children: React.React
       {children}
     </span>
   )
-}
-
-function Figure({ children, className = 'text-ink' }: { children: React.ReactNode; className?: string }) {
-  return <span className={`whitespace-nowrap tabular-nums ${className}`}>{children}</span>
 }
 
 export const args = {

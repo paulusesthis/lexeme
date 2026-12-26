@@ -1,24 +1,22 @@
-import { MAX_SLICES, type TradeQuote } from '../../../lib/trade'
+import { MAX_SLICES, priceImpactPct, type TradeQuote } from '../../../lib/trade'
 import { currentBlock as fallbackBlock } from '../../../data/mockData'
 import type { Order, OrderState, Slice } from './types'
 
-/** One entry per slice. Their impacts average out to the quote's twapPct. */
+/** One entry per slice. Each trades against the pool the ones before it left behind. */
 export function buildSchedule(
   quote: TradeQuote,
+  liquidityTao: number,
   order: Order,
   state: OrderState,
   headBlock: number = fallbackBlock
 ): Slice[] {
   if (quote.sliceTao <= 0 || quote.slices > MAX_SLICES) return []
   const baseBlock = headBlock > 0 ? headBlock : fallbackBlock
-  // The first slice meets an untouched pool; the rest carry a little of the one before.
-  const first = quote.twapPct * 0.985
-  const rest = quote.slices > 1 ? (quote.twapPct * quote.slices - first) / (quote.slices - 1) : first
   return Array.from({ length: quote.slices }, (_, i) => ({
     index: i + 1,
     amountTao: quote.sliceTao,
     block: baseBlock + i * order.intervalBlocks,
-    impactPct: Math.min(order.maxSlippagePct, i === 0 ? first : rest),
+    impactPct: priceImpactPct(liquidityTao + i * quote.sliceTao, quote.sliceTao),
     status: sliceStatus(i, state),
   }))
 }

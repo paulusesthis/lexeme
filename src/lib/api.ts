@@ -52,7 +52,6 @@ export type WalletResponse = {
 export type PoolStatsResponse = {
   totalStakedTao: number
   activeJobs: number
-  slippageSaved30dTao: number
   activeSubnets: number
   currentBlock: number
   network: NetworkId

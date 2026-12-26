@@ -15,11 +15,9 @@ import type { AppScreenProps } from '../../types/routes'
 const SHADES = ['bg-accent', 'bg-accent/75', 'bg-accent/55', 'bg-accent/40', 'bg-accent/25']
 const shade = (index: number) => SHADES[Math.min(index, SHADES.length - 1)]
 
-const SAVED = 'Slippage saved so far'
-
 /** Route: /app/portfolio */
 export default function Portfolio({ network = 'testnet', onNetworkChange, onNavigate }: AppScreenProps) {
-  const { loading, wallet, getSubnet, slippageSaved30dTao } = useTaoRoute()
+  const { loading, wallet, getSubnet } = useTaoRoute()
 
   const held = Object.entries(wallet.stakedByNetuid)
     .map(([netuid, amountTao]) => ({ netuid: Number(netuid), amountTao: Number(amountTao) }))
@@ -43,7 +41,6 @@ export default function Portfolio({ network = 'testnet', onNetworkChange, onNavi
     ['Staked', formatTao(wallet.stakedTao)],
     ['Free', formatTao(wallet.freeTao)],
     ['Average net APY', positions.length > 0 ? formatPct(netApy) : '—'],
-    [SAVED, formatTao(slippageSaved30dTao)],
   ]
 
   return (
@@ -89,21 +86,14 @@ export default function Portfolio({ network = 'testnet', onNetworkChange, onNavi
             </div>
           )}
 
-          <dl className="mt-8 grid grid-cols-2 gap-x-6 gap-y-6 lg:grid-cols-4">
+          <dl className="mt-8 grid grid-cols-2 gap-x-6 gap-y-6 sm:grid-cols-3">
             {facts.map(([label, value]) => (
               <div key={label}>
                 <dt className="flex items-center gap-2 text-[13px] text-muted">
                   {label === 'Free' && <Swatch className="bg-white/12" />}
                   {label}
                 </dt>
-                <dd
-                  className={cn(
-                    'mt-1 text-[17px] font-medium tabular-nums',
-                    label === SAVED && slippageSaved30dTao >= 0.005 ? 'text-positive' : 'text-ink'
-                  )}
-                >
-                  {value}
-                </dd>
+                <dd className="mt-1 text-[17px] font-medium tabular-nums text-ink">{value}</dd>
               </div>
             ))}
           </dl>

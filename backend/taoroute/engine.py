@@ -5,7 +5,7 @@ import logging
 import math
 from typing import Optional
 
-from .amm import plan_rebalance, price_impact_pct, quote_trade
+from .amm import plan_rebalance, price_impact_pct, quote_trade, walk_pool
 from .config import DEMO_KEPT_JOBS, DEMO_MAX_ACTIVE, MAX_SLICES, NetworkId, mainnet_enabled, public_demo
 from .errors import (
     ChainUnavailable,
@@ -249,7 +249,8 @@ class ExecutionEngine:
                 slice=number,
                 block=filled_block,
                 amountTao=round(amount, 4),
-                fillPrice=round(pool.alphaPrice * (1.0 + est_slippage / 100.0), 6),
+                # A sale fills below the pool's price, everything else above it
+                fillPrice=round(pool.alphaPrice * (1.0 + (-est_slippage if direction == "unstake" else est_slippage) / 100.0), 6),
                 slippagePct=est_slippage,
                 hash=tx_hash,
                 fromNetuid=from_nid,
@@ -373,15 +374,16 @@ class ExecutionEngine:
         status = "running"
         if req.dryRun:
             status = "dry-run"
-            for i in range(1, quote.slices + 1):
-                fill_price = round(quote.alphaPrice * (1.0 + quote.twapPct / 100.0), 6)
+            amounts = [quote.sliceTao] * quote.slices
+            fills = walk_pool(quote.alphaPrice, quote.liquidityTao, amounts, req.direction)
+            for i, (fill_price, slip) in enumerate(fills, start=1):
                 log.append(
                     JobSlice(
                         slice=i,
                         block=block + (i - 1) * req.intervalBlocks,
                         amountTao=round(quote.sliceTao, 4),
-                        fillPrice=fill_price,
-                        slippagePct=round(quote.twapPct, 3),
+                        fillPrice=round(fill_price, 6),
+                        slippagePct=round(slip, 3),
                         hash=None,
                     )
                 )
@@ -546,10 +548,16 @@ class ExecutionEngine:
         log: list[JobSlice] = []
         status = "dry-run" if req.dryRun else "running"
         if req.dryRun:
+            traded: dict[int, float] = {}  # Earlier slices leave each pool deeper to trade in, but at a worse price
             for idx, spec in enumerate(slice_specs, start=1):
                 p, source = pool_map[spec["toNetuid"]], pool_map[spec["fromNetuid"]]
-                price = p.alphaPrice
-                slip = round(price_impact_pct(min(p.liquidityTao, source.liquidityTao), spec["amountTao"]), 3)
+                bought, sold = traded.get(p.netuid, 0.0), traded.get(source.netuid, 0.0)
+                price = p.alphaPrice * (1.0 + bought / max(1e-6, p.liquidityTao)) ** 2
+                slip = round(
+                    price_impact_pct(min(p.liquidityTao + bought, source.liquidityTao + sold), spec["amountTao"]), 3
+                )
+                traded[p.netuid] = bought + spec["amountTao"]
+                traded[source.netuid] = sold + spec["amountTao"]
                 log.append(
                     JobSlice(
                         slice=idx,
@@ -617,27 +625,9 @@ class ExecutionEngine:
         jobs = self.storage.list_jobs(network=network, wallet_key=self.client.wallet_key)
         active_jobs = sum(1 for j in jobs if j.status in ("running", "paused"))
 
-        # Compute real cumulative slippage saved ONLY from live (non-dry-run) filled slices
-        saved_tao = 0.0
-        pool_map = {p.netuid: p for p in pools}
-        for j in jobs:
-            if j.dryRun or not j.log:
-                continue
-            filled_tao = sum(s.amountTao for s in j.log)
-            if filled_tao <= 0 or not j.netuids:
-                continue
-            pool = pool_map.get(j.netuids[0])
-            if not pool:
-                continue
-            instant_pct = price_impact_pct(pool.liquidityTao, filled_tao)
-            avg_actual_pct = sum(s.slippagePct * s.amountTao for s in j.log) / filled_tao
-            saved_pct = max(0.0, instant_pct - avg_actual_pct)
-            saved_tao += (filled_tao * saved_pct) / 100.0
-
         return PoolStats(
             totalStakedTao=wallet.stakedTao,
             activeJobs=active_jobs,
-            slippageSaved30dTao=round(saved_tao, 2),
             activeSubnets=sum(p.stakingOpen for p in pools),
             currentBlock=status.currentBlock,
             network=network,

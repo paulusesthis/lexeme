@@ -21,7 +21,8 @@ HISTORY_ENDPOINTS: dict[NetworkId, str] = {
 BLOCK_SECONDS = 12
 DEFAULT_VALIDATOR_TAKE = 0.18
 DEFAULT_MAX_SLIPPAGE_PCT = 0.5
-CARRY_FACTOR = 0.015
+# Slices are sized 1.5% under the cap, so a small change in the pool does not pause the order.
+SLICE_MARGIN = 0.015
 MIN_TWAP_SLICES = 1
 # Every slice is stored and shown, so an unbounded order could exhaust memory. Keep in step with src/lib/trade.ts.
 MAX_SLICES = 2000

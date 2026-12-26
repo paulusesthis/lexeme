@@ -4,10 +4,10 @@ import { cn } from '../../lib/cn'
 import { formatTao } from '../../lib/format'
 import type { TradeQuote } from '../../lib/trade'
 
-/** The answer to "is slicing worth it?", in words. */
-export function CostSentence({ quote, amountTao, className }: { quote: TradeQuote; amountTao: number; className?: string }) {
-  const sliced = quote.slices > 1
-  const atOnce = <Figure className={sliced ? 'text-negative' : 'text-ink'}>{formatTao((amountTao * quote.instantPct) / 100)}</Figure>
+type Props = { quote: TradeQuote; maxSlippagePct: number; className?: string }
+
+/** What an order costs and how it is sent, in words. */
+export function CostSentence({ quote, maxSlippagePct, className }: Props) {
   return (
     <p
       className={cn(
@@ -15,18 +15,11 @@ export function CostSentence({ quote, amountTao, className }: { quote: TradeQuot
         className
       )}
     >
-      {sliced ? (
-        <>
-          Sent at once, this order loses {atOnce} to slippage. In {quote.slices} slices, it loses{' '}
-          <Figure className="text-positive">{formatTao((amountTao * quote.twapPct) / 100)}</Figure>.
-        </>
-      ) : (
-        <>This order is small enough to send at once. It loses {atOnce} to slippage.</>
-      )}
+      This order loses{' '}
+      <span className="whitespace-nowrap font-medium tabular-nums text-ink">{formatTao(quote.costTao)}</span> to slippage.{' '}
+      {quote.slices > 1
+        ? `Lexeme sends it in ${quote.slices} slices, each under ${maxSlippagePct}%.`
+        : 'It is small enough to send at once.'}
     </p>
   )
-}
-
-function Figure({ children, className }: { children: React.ReactNode; className: string }) {
-  return <span className={cn('whitespace-nowrap font-medium tabular-nums', className)}>{children}</span>
 }

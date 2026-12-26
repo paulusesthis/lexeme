@@ -2,20 +2,19 @@ import React, { useState } from 'react'
 import { ArrowDown, ArrowUp } from 'lucide-react'
 
 import { Button } from '../../../components/ui/Button'
-import { LockedPill, SavePill } from '../../../components/ui/Pill'
+import { LockedPill } from '../../../components/ui/Pill'
 import { SubnetLogo } from '../../../components/ui/SubnetLogo'
 import { SubnetName } from '../../../components/ui/SubnetName'
 import { Table, Td, Th, Tr } from '../../../components/ui/Table'
 import { cn } from '../../../lib/cn'
 import { changeTone, formatChange, formatNumber, formatPct, formatPrice, subnetLabel } from '../../../lib/format'
-import { hasSaving, type TradeQuote } from '../../../lib/trade'
+import type { TradeQuote } from '../../../lib/trade'
 import type { Subnet } from '../../../data/mockData'
 
 export type Pool = { subnet: Subnet; quote: TradeQuote }
 
 type Props = {
   pools: Pool[]
-  amountTao: number
   onTrade: (netuid: number) => void
   /** Show this many rows. Sorting still considers them all. */
   limit?: number
@@ -27,14 +26,14 @@ type Props = {
   flush?: boolean
 }
 
-/** What one trade size costs in each pool, sent at once and in slices. Red only where slicing would help. */
-export function PoolTable({ pools, amountTao, onTrade, limit, pinned, enterFrom, flush }: Props) {
+/** What one trade size costs in each pool. */
+export function PoolTable({ pools, onTrade, limit, pinned, enterFrom, flush }: Props) {
   const [sort, setSort] = useState<{ key: SortKey; descending: boolean } | null>(null)
   const sorted = [...pools].sort((a, b) => {
     if ((a.subnet.netuid === pinned) !== (b.subnet.netuid === pinned)) return a.subnet.netuid === pinned ? -1 : 1
     // Locked subnets are here to be found, not compared, so they stay below the rest.
     if (isLocked(a) !== isLocked(b)) return isLocked(a) ? 1 : -1
-    if (!sort) return bestSavingFirst(a, b)
+    if (!sort) return cheapestFirst(a, b)
     const [x, y] = [sortValue[sort.key](a), sortValue[sort.key](b)]
     // Unknown values stay at the bottom either way.
     if (x === null || y === null) return x === y ? 0 : x === null ? 1 : -1
@@ -73,8 +72,8 @@ export function PoolTable({ pools, amountTao, onTrade, limit, pinned, enterFrom,
           {header('change', '24h', 'max-lg:hidden lg:w-[8%]')}
           {header('liquidity', 'Liquidity', 'max-md:hidden md:w-[11%] lg:w-[10%]')}
           {header('apy', 'Net APY', 'w-[24%] sm:w-[14%] md:w-[12%] lg:w-[10%]')}
-          {header('atOnce', 'Slippage at once', cn('w-[35%] sm:w-[20%] md:w-[15%] lg:w-[14%]', flush && 'max-sm:pr-0'))}
-          {header('sliced', 'In slices', cn('max-sm:hidden sm:w-[14%] md:w-[10%] lg:w-[9%]', flush && 'max-md:pr-0'))}
+          {header('cost', 'Slippage', cn('w-[30%] sm:w-[16%] md:w-[13%] lg:w-[11%]', flush && 'max-sm:pr-0'))}
+          {header('lost', 'TAO lost', cn('max-sm:hidden sm:w-[16%] md:w-[12%] lg:w-[11%]', flush && 'max-md:pr-0'))}
           <Th className="max-md:hidden md:w-24">
             <span className="sr-only">Action</span>
           </Th>
@@ -84,9 +83,6 @@ export function PoolTable({ pools, amountTao, onTrade, limit, pinned, enterFrom,
         {sorted.slice(0, limit).map(({ subnet, quote }, i) => {
           const entering = enterFrom !== undefined && i >= enterFrom
           const locked = isLocked({ subnet, quote })
-          const atOnce = lost(quote.instantPct, amountTao)
-          const sliced = lost(quote.twapPct, amountTao)
-          const atOnceTone = hasSaving(quote.savedPct) ? 'text-negative' : 'text-ink'
           return (
             <Tr
               key={subnet.netuid}
@@ -103,10 +99,12 @@ export function PoolTable({ pools, amountTao, onTrade, limit, pinned, enterFrom,
                     <SubnetLogo subnet={subnet} />
                     <span className="truncate">{subnet.name || subnetLabel(subnet)}</span>
                   </span>
-                  <span className="flex items-center gap-2">
-                    {subnet.name && <span className="text-[13px] text-muted lg:hidden">SN{subnet.netuid}</span>}
-                    {locked ? <LockedPill /> : <SavePill pct={quote.savedPct} />}
-                  </span>
+                  {(subnet.name || locked) && (
+                    <span className={cn('flex items-center gap-2', !locked && 'lg:hidden')}>
+                      {subnet.name && <span className="text-[13px] text-muted lg:hidden">SN{subnet.netuid}</span>}
+                      {locked && <LockedPill />}
+                    </span>
+                  )}
                 </span>
               </Td>
               <Td numeric className="max-sm:hidden">
@@ -120,13 +118,13 @@ export function PoolTable({ pools, amountTao, onTrade, limit, pinned, enterFrom,
               </Td>
               <Td numeric>{formatPct(subnet.netApy)}</Td>
               <Td numeric className={cn(flush && 'max-sm:pr-0')}>
-                {locked ? '—' : <span className={atOnceTone}>{formatNumber(atOnce, 2)}</span>}
+                {locked ? '—' : `${quote.costPct.toFixed(2)}%`}
                 {!locked && (
-                  <span className="block text-[13px] text-muted sm:hidden">{formatNumber(sliced, 2)} in slices</span>
+                  <span className="block text-[13px] text-muted sm:hidden">{formatNumber(quote.costTao, 2)} TAO</span>
                 )}
               </Td>
               <Td numeric className={cn('max-sm:hidden', flush && 'max-md:pr-0')}>
-                {locked ? '—' : formatNumber(sliced, 2)}
+                {locked ? '—' : formatNumber(quote.costTao, 2)}
               </Td>
               <Td className="w-24 text-right max-md:hidden">
                 {!locked && (
@@ -150,34 +148,18 @@ export function PoolTable({ pools, amountTao, onTrade, limit, pinned, enterFrom,
   )
 }
 
-/** A pool should hold this many times the order to be worth recommending. */
-const COMFORTABLE_DEPTH = 10
-
-/**
- * Default order: the biggest savings among pools deep enough for the order, then smaller pools,
- * then those with nothing to save. The smallest pools save the most, but putting a large order
- * in one is the riskiest thing to suggest, so within the last two groups deeper pools go first.
- */
-export function bestSavingFirst(a: Pool, b: Pool) {
-  const rank = ({ subnet, quote }: Pool) =>
-    !hasSaving(quote.savedPct) ? 2 : subnet.liquidityTao < COMFORTABLE_DEPTH * quote.sliceTao * quote.slices ? 1 : 0
-  return (
-    rank(a) - rank(b) ||
-    (rank(a) === 0 ? b.quote.savedPct - a.quote.savedPct : b.subnet.liquidityTao - a.subnet.liquidityTao)
-  )
-}
+/** Default order: the deepest pools first, where any order costs the least. */
+export const cheapestFirst = (a: Pool, b: Pool) => b.subnet.liquidityTao - a.subnet.liquidityTao
 
 const isLocked = ({ subnet }: Pool) => subnet.stakingOpen === false
 
-const lost = (pct: number, amountTao: number) => (amountTao * pct) / 100
-
-type SortKey = 'price' | 'change' | 'liquidity' | 'apy' | 'atOnce' | 'sliced'
+type SortKey = 'price' | 'change' | 'liquidity' | 'apy' | 'cost' | 'lost'
 
 const sortValue: Record<SortKey, (pool: Pool) => number | null> = {
   price: ({ subnet }) => subnet.alphaPrice,
   change: ({ subnet }) => subnet.change24h,
   liquidity: ({ subnet }) => subnet.liquidityTao,
   apy: ({ subnet }) => subnet.netApy,
-  atOnce: ({ quote }) => quote.instantPct,
-  sliced: ({ quote }) => quote.twapPct,
+  cost: ({ quote }) => quote.costPct,
+  lost: ({ quote }) => quote.costTao,
 }

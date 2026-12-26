@@ -1,17 +1,16 @@
 export type TradeQuote = {
-  /** Slices used to stay under the cap, never fewer than 10. */
+  /** The fewest slices that keep each one under the cap. */
   slices: number
   sliceTao: number
-  /** Price impact as positive percents: 4.18 is shown as "-4.18%". */
-  instantPct: number
-  twapPct: number
-  savedPct: number
-  savedTao: number
+  /** Slippage of the whole order, as a positive percent: 4.18 is shown as "-4.18%". */
+  costPct: number
+  costTao: number
+  /** Slippage of the largest slice on its own. */
+  slicePct: number
 }
 
-/** Share of a slice's impact the pool has not recovered by the next one. */
-export const CARRY = 0.015
-const MIN_SLICES = 1
+/** Slices are sized 1.5% under the cap, so a small change in the pool does not pause the order. Same as config.py. */
+const SLICE_MARGIN = 0.015
 
 /** Constant-product price impact of one swap, in percent. */
 export function priceImpactPct(liquidityTao: number, amountTao: number) {
@@ -22,9 +21,6 @@ export function priceImpactPct(liquidityTao: number, amountTao: number) {
 /** The most slices one order may have. The backend refuses more; keep in step with config.py. */
 export const MAX_SLICES = 2000
 
-/** Whether slicing saves enough to show: at least 0.1% once rounded. */
-export const hasSaving = (savedPct: number) => savedPct >= 0.05
-
 /** How far a trade pushes the pool's price itself, in percent. Larger than the average slippage it pays. */
 export function priceMovePct(liquidityTao: number, amountTao: number, side: 'stake' | 'unstake' = 'stake') {
   if (amountTao <= 0 || liquidityTao <= 0) return 0
@@ -33,26 +29,22 @@ export function priceMovePct(liquidityTao: number, amountTao: number, side: 'sta
 }
 
 /**
- * Compares sending a trade at once with slicing it as a TWAP.
- * Pass `slices` to fix the count; otherwise it is raised until each slice
- * lands under `maxSlippagePct`.
+ * What an order costs, and the slices that keep each one under `maxSlippagePct`.
+ * The cost assumes nobody else trades while the order runs. Slicing does not lower it:
+ * on mainnet most pool prices stay where a trade leaves them.
  */
 export function quoteTrade(
   liquidityTao: number,
   amountTao: number,
-  { maxSlippagePct = 0.5, slices }: { maxSlippagePct?: number; slices?: number } = {}
+  { maxSlippagePct = 0.5 }: { maxSlippagePct?: number } = {}
 ): TradeQuote {
   // With no pool to trade in, there is nothing to quote.
   const amount = Number.isFinite(amountTao) && liquidityTao > 0 ? Math.max(0, amountTao) : 0
-  const cap = Math.max(0.01, maxSlippagePct) / 100 / (1 + CARRY)
+  const cap = Math.max(0.01, maxSlippagePct) / 100 / (1 + SLICE_MARGIN)
   const largestSlice = (liquidityTao * cap) / (1 - cap)
-  const count = amount === 0 ? 1 : Math.max(1, slices ?? Math.max(MIN_SLICES, Math.ceil(amount / largestSlice)))
-  const sliceTao = amount / count
+  const slices = amount === 0 ? 1 : Math.max(1, Math.ceil(amount / largestSlice))
+  const sliceTao = amount / slices
+  const costPct = priceImpactPct(liquidityTao, amount)
 
-  const instantPct = priceImpactPct(liquidityTao, amount)
-  const carry = count > 1 ? 1 + CARRY : 1
-  const twapPct = Math.min(instantPct, priceImpactPct(liquidityTao, sliceTao) * carry)
-  const savedPct = instantPct - twapPct
-
-  return { slices: count, sliceTao, instantPct, twapPct, savedPct, savedTao: (amount * savedPct) / 100 }
+  return { slices, sliceTao, costPct, costTao: (amount * costPct) / 100, slicePct: priceImpactPct(liquidityTao, sliceTao) }
 }

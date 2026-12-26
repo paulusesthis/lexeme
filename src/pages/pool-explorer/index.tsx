@@ -66,7 +66,7 @@ export default function PoolExplorer(props: Props) {
     <AppShell
       route="/app/pools"
       title="Pool Explorer"
-      description="Compare what a trade costs in each subnet pool, sent at once or in slices."
+      description="Compare what a trade costs in each subnet pool."
       network={network}
       onNetworkChange={onNetworkChange}
       onNavigate={onNavigate}
@@ -122,7 +122,6 @@ export default function PoolExplorer(props: Props) {
           <>
             <PoolTable
               pools={pools}
-              amountTao={amountTao}
               onTrade={routeTwap}
               limit={limit}
               pinned={exactNetuid(query)}
@@ -163,7 +162,7 @@ export default function PoolExplorer(props: Props) {
               ? `${all.length} subnets`
               : `${pools.length} of ${all.length} subnets`}
           {lockedSubnets.length > 0 && `, ${lockedSubnets.length} not open for staking`}.
-          Amounts are in TAO.{' '}
+          Liquidity is in TAO.{' '}
           {backendOnline && chainConnected ? `Live at block ${formatBlock(currentBlock)}.` : 'Prices are not live.'} Net APY
           is a subnet’s average after validator take.
         </p>

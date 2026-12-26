@@ -85,9 +85,9 @@ def pools(
     table.add_column("Alpha Price", justify="right")
     table.add_column("TAO Liquidity", justify="right")
     table.add_column("Net APY", justify="right")
-    table.add_column(f"Instant ({size:g} TAO)", justify="right", style="red")
-    table.add_column("TWAP Est.", justify="right", style="green")
-    table.add_column("TAO Saved", justify="right", style="bold green")
+    table.add_column(f"Slippage ({size:g} TAO)", justify="right")
+    table.add_column("TAO Lost", justify="right")
+    table.add_column("Slices", justify="right")
 
     from .amm import quote_trade
 
@@ -100,9 +100,9 @@ def pools(
             f"{p.alphaPrice:.5f} TAO",
             f"{p.liquidityTao:,.1f} TAO",
             "-" if p.netApy is None else f"{p.netApy:.1f}%",
-            f"-{q.instantPct:.2f}%",
-            f"-{q.twapPct:.2f}% ({q.slices}x)",
-            f"+{q.savedTao:.2f} TAO",
+            f"-{q.costPct:.2f}%",
+            f"{q.costTao:.2f} TAO",
+            str(q.slices),
         )
     console.print(table)
     if len(pool_list) > limit:
@@ -145,7 +145,7 @@ def quote(
     max_slippage: float = typer.Option(0.5, "--max-slippage"),
     network: str = typer.Option("finney", "--network"),
 ):
-    """Compare instant swap vs. slippage-capped TWAP for a single trade."""
+    """What a trade costs, and the slices it takes to stay under a slippage cap."""
     client, _, engine = _make_engine()
 
     async def run():
@@ -155,9 +155,8 @@ def quote(
     q = _run(run())
     console.print(f"[bold]SN{q.netuid} Quote ({q.amountTao} TAO on {network})[/bold]")
     console.print(f"  Pool Depth:      {q.liquidityTao:,.2f} TAO  (Alpha Spot: {q.alphaPrice:.6f} TAO)")
-    console.print(f"  Instant Swap:    [red]-{q.instantPct:.2f}%[/red]")
-    console.print(f"  TWAP ({q.slices} slices): [green]-{q.twapPct:.2f}%[/green] ({q.sliceTao:.2f} TAO / slice)")
-    console.print(f"  Slippage Saved:  [bold green]+{q.savedTao:.3f} TAO (+{q.savedPct:.2f}%)[/bold green]")
+    console.print(f"  Whole Order:     [bold]-{q.costPct:.2f}%[/bold], {q.costTao:.2f} TAO lost to slippage if nobody else trades")
+    console.print(f"  Each Slice:      -{q.slicePct:.2f}% ({q.slices} x {q.sliceTao:.2f} TAO)")
     if q.breakEvenDays is not None and q.effectiveNetApy is not None:
         console.print(f"  Break-Even:      {q.breakEvenDays:.1f} days  (Effective Net APY: {q.effectiveNetApy:.1f}%)")
 
@@ -261,7 +260,7 @@ def rebalance(
     network: str = typer.Option("testnet", "--network"),
     dry_run: bool = typer.Option(True, "--dry-run/--live"),
 ):
-    """Plan and execute a low-slippage multi-subnet basket rebalance."""
+    """Plan and execute a multi-subnet rebalance."""
     _, _, engine = _make_engine()
     parsed = []
     for pair in targets.split(","):

@@ -93,10 +93,11 @@ class TradeQuote(BaseModel):
     alphaPrice: float
     slices: int
     sliceTao: float
-    instantPct: float
-    twapPct: float
-    savedPct: float
-    savedTao: float
+    # The whole order, if nobody else trades while it runs
+    costPct: float
+    costTao: float
+    # The largest slice on its own
+    slicePct: float
     roundTripSlippagePct: float
     effectiveNetApy: Optional[float] = None
     breakEvenDays: Optional[float] = None
@@ -226,7 +227,6 @@ class Job(BaseModel):
 class PoolStats(BaseModel):
     totalStakedTao: float
     activeJobs: int
-    slippageSaved30dTao: float
     activeSubnets: int
     currentBlock: int
     network: NetworkId

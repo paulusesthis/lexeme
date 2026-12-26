@@ -122,7 +122,6 @@ export function CreateWatcher({ initialKind, trade, network, onCreate }: Props) 
   const invalid = !known || Boolean(targetError || amountError || slippageError)
   const quote = invalid ? null : quoteTrade(subnet.liquidityTao, amountTao, { maxSlippagePct: isInstant ? 20 : maxSlippagePct })
   const slices = !quote ? 0 : isInstant ? 1 : quote.slices
-  const instantLossTao = quote ? (amountTao * quote.instantPct) / 100 : 0
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault()
@@ -331,21 +330,10 @@ export function CreateWatcher({ initialKind, trade, network, onCreate }: Props) 
               'Reading your balance and live prices.'
             ) : !quote ? (
               'Fix the fields marked in red to create this watcher.'
-            ) : isInstant ? (
-              <>
-                Sent at once, it would lose about{' '}
-                <span className={cn('whitespace-nowrap tabular-nums', quote.slices > 1 ? 'text-negative' : 'text-ink')}>
-                  {formatTao(instantLossTao)}
-                </span>{' '}
-                to slippage.
-              </>
             ) : (
               <>
-                Sent in {slices} {slices === 1 ? 'slice' : 'slices'}, it would lose about{' '}
-                <span className={cn('whitespace-nowrap tabular-nums', slices > 1 ? 'text-positive' : 'text-ink')}>
-                  {formatTao((amountTao * quote.twapPct) / 100)}
-                </span>{' '}
-                to slippage{slices > 1 && <> instead of <span className="whitespace-nowrap tabular-nums text-negative">{formatTao(instantLossTao)}</span></>}.
+                {slices > 1 ? `Sent in ${slices} slices, it` : 'Sent at once, it'} would lose about{' '}
+                <span className="whitespace-nowrap tabular-nums text-ink">{formatTao(quote.costTao)}</span> to slippage.
               </>
             )}
           </p>

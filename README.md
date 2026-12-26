@@ -1,19 +1,14 @@
 # Lexeme
 
-**Stake, unstake and rebalance on Bittensor subnets without losing TAO to slippage.** Lexeme splits a large trade into slices that each stay under a cap you set, then signs them on your own machine with your own coldkey.
+**Stake, unstake and rebalance on Bittensor subnets, and know the cost before you send anything.** Lexeme splits a large trade into slices that each stay under a slippage cap you set, watches prices for you, and signs on your own machine with your own coldkey.
 
 **[Live demo](https://uselexeme.vercel.app)** (nothing to install) | **[Demo video](https://www.youtube.com/watch?v=LNZxBYias_c)**
 
-![The TWAP Router comparing one large stake with the same stake sent in slices](docs/images/twap.png)
+![The TWAP Router showing what a stake costs, its slices and how it moves the pool price](docs/images/twap.png)
 
 ## The problem
 
-Every Bittensor subnet has its own pool of TAO and Alpha. A large stake or unstake moves that pool's price against you, and most pools are small. This is what staking 500 TAO into SN1 on mainnet cost on 25 December 2026:
-
-| | Slippage | TAO lost |
-| --- | --- | --- |
-| Sent at once | 2.46% | 12.3 |
-| Sent in 6 slices with Lexeme | 0.43% | 2.1 |
+Every Bittensor subnet has its own pool of TAO and Alpha. A large stake or unstake moves that pool's price against you, and most pools are small. On 26 December 2026, staking 500 TAO on mainnet would have lost 12.3 TAO to slippage in SN1, and more than 25 TAO in 99 of the 139 open subnets.
 
 Bittensor also has no take-profit or stop-loss orders and no way to rebalance several subnets together. Hosted bots offer some of this, but they need your keys. Lexeme runs locally, so they stay with you.
 
@@ -22,7 +17,7 @@ Bittensor also has no take-profit or stop-loss orders and no way to rebalance se
 | | |
 | --- | --- |
 | **Pool Explorer** | Price, liquidity, net APY and the real cost of a trade for every subnet, read live from the chain. |
-| **TWAP Router** | Splits a stake or unstake into slices under your slippage cap and spaces them out so the pool can recover. |
+| **TWAP Router** | Shows what the whole order costs, then sends it in slices under your slippage cap. It pauses if a slice would pass the cap. |
 | **Limit Orders** | Watches the price, then stakes, takes profit or stops a loss when it reaches your target. |
 | **Rebalancer** | Works out and sends the trades that bring your subnets to the weights you choose. |
 | **Validator choice** | Recommends the validator that pays stakers best after its take, and lets you choose another. |
@@ -124,7 +119,7 @@ from lexeme import Router
 router = Router(network="testnet", dry_run=True)  # dry_run=False places live orders
 
 quote = router.quote(netuid=27, amount=50, max_slippage=0.5)
-print(f"At once -{quote.instantPct:.2f}%, in {quote.slices} slices -{quote.twapPct:.2f}%")
+print(f"Costs {quote.costTao:.2f} TAO ({quote.costPct:.2f}%), sent in {quote.slices} slices")
 
 best = router.validators(netuid=27)[0]  # The recommended one comes first
 job = router.twap(netuid=27, amount=10, direction="stake", validator=best.hotkey)
@@ -153,7 +148,9 @@ Every route and its fields are described at `/openapi.json`, using the same toke
 
 ![Orders from the web terminal, CLI and SDK go to a local job store. A daemon checks, signs and sends each slice to Bittensor](docs/images/architecture.svg)
 
-**Sizing.** Subnet pools follow `TAO × Alpha = k`, so the cost of a trade can be worked out exactly from the pool's reserves. Lexeme uses the fewest slices that keep each one under your cap.
+**Sizing.** Subnet pools follow `TAO × Alpha = k`, so the cost of a trade can be worked out from the pool's reserves. Lexeme uses the fewest slices that keep each one under your cap.
+
+**What slicing does.** It limits what any single transaction can lose, and lets you pause or stop partway. It does not make the order cheaper by itself. We recorded 1,100 mainnet blocks (3.7 hours) on 26 December 2026 and followed 267 trades that moved a pool's price by 0.3% or more. Two minutes later, the price had come at least 90% of the way back after only 6% of them. So Lexeme quotes the cost of the whole order as if the price never recovers.
 
 **Sending.** Before every slice, the daemon reads the pool again and pauses the order if the slice would pass your cap. It then signs `add_stake_limit`, `remove_stake_limit` or `move_stake_limit` with a price limit, so the chain itself rejects a bad fill. A rejected slice is retried twice, then the order pauses.
 
@@ -186,7 +183,7 @@ To host the web terminal separately from the API, build it with `VITE_API_URL` s
 
 ## Limits and what is next
 
-- **Savings are estimates.** They assume the pool recovers between slices. The price can also move while an order runs, and each slice pays its own network fee of about 0.0009 TAO.
+- **Costs are estimates.** Other people's trades can make an order cost more or less while it runs, and each slice pays its own network fee of about 0.0009 TAO. The cap applies to each slice, not to the whole order.
 - **Your machine has to stay on.** Orders and watchers only run while Lexeme does.
 - **APY looks at one payout.** Next: compare validators over many payouts and by uptime.
 - **No alerts yet.** Next: webhook and Telegram messages when an order fills, pauses or triggers.
