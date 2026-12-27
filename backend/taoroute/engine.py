@@ -288,8 +288,13 @@ class ExecutionEngine:
                 slice=number,
                 block=filled_block,
                 amountTao=round(amount, 4),
-                # A sale fills below the pool's price, everything else above it
-                fillPrice=round(pool.alphaPrice * (1.0 + (-est_slippage if direction == "unstake" else est_slippage) / 100.0), 6),
+                # A sale fills below the pool's price, everything else above it. Nine decimals, as some Alpha is very cheap.
+                fillPrice=round(
+                    pool.alphaPrice * (1.0 - est_slippage / 100.0)
+                    if direction == "unstake"
+                    else pool.alphaPrice / (1.0 - est_slippage / 100.0),
+                    9,
+                ),
                 slippagePct=est_slippage,
                 hash=tx_hash,
                 fromNetuid=from_nid,
@@ -434,7 +439,7 @@ class ExecutionEngine:
                         slice=i,
                         block=block + (i - 1) * req.intervalBlocks,
                         amountTao=round(quote.sliceTao, 4),
-                        fillPrice=round(fill_price, 6),
+                        fillPrice=round(fill_price, 9),
                         slippagePct=round(slip, 3),
                         hash=None,
                     )

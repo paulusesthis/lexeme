@@ -87,12 +87,9 @@ export const exampleTrade = {
   maxSlippagePct: 0.5,
 }
 
-/** The order size each network opens with. Finney's pools are far deeper, so a small order shows nothing there. */
-export const exampleAmounts: Record<NetworkId, number> = { testnet: exampleTrade.amountTao, finney: 500 }
-
-/** The size the user chose on another page, or the network's example if they have not chosen one. */
-export function startingAmount(network: NetworkId, chosenTao?: number) {
-  return chosenTao ?? exampleAmounts[network]
+/** The size the user chose on another page, or the example. The same on both networks, so switching never changes it. */
+export function startingAmount(chosenTao?: number) {
+  return chosenTao ?? exampleTrade.amountTao
 }
 
 // ---------------------------------------------------------------- Landing
@@ -204,6 +201,8 @@ export type Job = {
   waitingForPrice?: boolean
   /** Why the job was paused, when the router did it. */
   pauseReason?: string
+  /** What the filled part lost in all, against the price before the first slice. Null when there is no such price. */
+  costPct?: number | null
   /** Executed slices, oldest first. */
   log: JobSlice[]
 }

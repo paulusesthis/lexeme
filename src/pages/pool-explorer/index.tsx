@@ -30,9 +30,9 @@ export default function PoolExplorer(props: Props) {
   const [loadingMore, setLoadingMore] = useState<{ ready: boolean } | null>(null)
   // The network whose list is on screen. While it differs from the selected one, the logo plays.
   const [shownNetwork, setShownNetwork] = useState(loading ? null : network)
-  // Null until the user types a size, so the example can follow the network.
+  // Null until the user types a size.
   const [typedSize, setTypedSize] = useState<string | null>(null)
-  const size = typedSize ?? String(startingAmount(network, trade?.amountTao))
+  const size = typedSize ?? String(startingAmount(trade?.amountTao))
 
   useEffect(() => setQuery(search), [search])
   useEffect(() => {

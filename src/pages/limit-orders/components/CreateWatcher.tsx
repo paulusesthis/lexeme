@@ -49,7 +49,7 @@ export function CreateWatcher({ initialKind, trade, network, onCreate }: Props) 
     stakeableInSlices(wallet.freeTao, getSubnet(subnetId).liquidityTao, exampleTrade.maxSlippagePct, wallet)
   // Staking starts at the size carried from the last page, never the whole balance. Unstaking starts at the full position.
   const suggested = (orderSide: 'stake' | 'unstake', subnetId: number) =>
-    orderSide === 'stake' ? Math.min(startingAmount(network, trade?.amountTao), mostStakeable(subnetId)) : roundDown(wallet.stakedByNetuid[subnetId] ?? 0)
+    orderSide === 'stake' ? Math.min(startingAmount(trade?.amountTao), mostStakeable(subnetId)) : roundDown(wallet.stakedByNetuid[subnetId] ?? 0)
   const [amount, setAmount] = useState(() => String(suggested(watcherKinds[initialKind].side, readLastNetuid(trade?.netuid ?? exampleTrade.netuid))))
   const [slippage, setSlippage] = useState(String(exampleTrade.maxSlippagePct))
   const [executionMode, setExecutionMode] = useState<WatcherExecutionMode>('twap')

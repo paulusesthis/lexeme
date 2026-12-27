@@ -69,6 +69,11 @@ export function SliceMarks({ job, className }: { job: Job; className?: string })
   )
 }
 
+/** "-2.07%", or "+0.30%" when other trades moved the price in the order's favour. */
+export function formatCost(pct: number) {
+  return Math.abs(pct) < 0.005 ? '0.00%' : `${pct > 0 ? '-' : '+'}${Math.abs(pct).toFixed(2)}%`
+}
+
 /** Average slippage weighted by slice size, or null before anything has filled. */
 export function averageSlippage(job: Job) {
   const filled = job.log.reduce((sum, slice) => sum + slice.amountTao, 0)

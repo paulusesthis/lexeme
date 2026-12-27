@@ -50,7 +50,7 @@ export default function TwapRouter(props: Props) {
   // Staking starts at the size carried from the last page, never the whole balance. Unstaking starts at the full position.
   const suggested = (orderSide: Order['side'], netuid: number) =>
     orderSide === 'stake'
-      ? Math.min(startingAmount(network, trade?.amountTao), mostStakeable(netuid, exampleTrade.maxSlippagePct))
+      ? Math.min(startingAmount(trade?.amountTao), mostStakeable(netuid, exampleTrade.maxSlippagePct))
       : roundDown(wallet.stakedByNetuid[netuid] ?? 0)
   const userEditedAmount = useRef(false)
 

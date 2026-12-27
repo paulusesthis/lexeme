@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Literal, Optional
 from pydantic import BaseModel, Field, computed_field
 
-from .config import DEFAULT_EXPIRE_BLOCKS, MAX_EXPIRE_BLOCKS, TAO_SUPPLY, NetworkId
+from .config import DEFAULT_EXPIRE_BLOCKS, MAX_EXPIRE_BLOCKS, SWAP_FEE, TAO_SUPPLY, NetworkId
 
 WatcherKind = Literal["limit-stake", "take-profit", "stop-loss"]
 WatcherStatus = Literal["watching", "paused", "triggered"]
@@ -258,6 +258,30 @@ class Job(BaseModel):
     def label(self) -> str:
         """What people see, counted per wallet: J-001, J-002, ..."""
         return f"J-{self.number:03d}"
+
+    @computed_field
+    @property
+    def costPct(self) -> Optional[float]:
+        """
+        What the filled part of the order lost in all, in percent: the swap fee, and every slice's price
+        against the price before the first one. Below zero if other trades moved the price in its favour.
+
+        Each slice's own slippage starts from the price the last one left, so those never add up to this.
+        None where there is no single price to compare with: nothing filled yet, a rebalance, or a validator change.
+        """
+        fills = [s for s in self.log if s.amountTao > 0 and s.fillPrice > 0 and s.slippagePct < 100]
+        if not fills or self.type in ("Rebalance", "Validator"):
+            return None
+        kept = [1.0 - s.slippagePct / 100.0 for s in fills]
+        # Older watcher jobs carry the watcher's name, such as "Take profit (TWAP)". Those are all sales.
+        if not self.action.lower().startswith(("stake", "limit stake")):
+            start = fills[0].fillPrice / kept[0]
+            sold = [s.amountTao * k / s.fillPrice for s, k in zip(fills, kept)]  # Alpha, at the price each slice met
+            share = sum(a * s.fillPrice for a, s in zip(sold, fills)) / (start * sum(sold))
+        else:
+            start = fills[0].fillPrice * kept[0]
+            share = sum(s.amountTao / s.fillPrice for s in fills) * start / sum(s.amountTao for s in fills)
+        return round((1.0 - (1.0 - SWAP_FEE) * share) * 100.0, 3)
 
 
 class PoolStats(BaseModel):

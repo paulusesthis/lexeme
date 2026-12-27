@@ -87,6 +87,7 @@ def _job(job: Job) -> dict[str, Any]:
         "done_tao": round(min(sent, job.amountTao), 4),
         "slices_done": len(job.log),
         "slices_total": job.totalSlices,
+        "total_cost_pct": job.costPct,
         "validator": {"name": _name(job.validatorName), "hotkey": job.validatorHotkey} if job.validatorHotkey else None,
         "price_limit": job.priceLimit,
         "note": job.pauseReason,

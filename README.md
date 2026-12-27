@@ -176,7 +176,7 @@ Live trades on mainnet, and very large orders.
 
 ## AI assistants
 
-Claude, Cursor and other apps that support the [Model Context Protocol](https://modelcontextprotocol.io) can use Lexeme for you. Ask in plain words:
+Claude, Grok Build (formerly Cursor) and other apps that support the [Model Context Protocol](https://modelcontextprotocol.io) can use Lexeme for you. Ask in plain words:
 
 - *What would it cost to stake 200 TAO in SN64?*
 - *Who should I stake with on SN1, and how steadily have they paid?*

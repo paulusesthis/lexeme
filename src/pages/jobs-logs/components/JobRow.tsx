@@ -7,7 +7,7 @@ import { cn } from '../../../lib/cn'
 import type { Job, JobStatus } from '../../../data/mockData'
 
 import { AbortConfirm } from './AbortConfirm'
-import { averageSlippage, JobTitle, SliceMarks, statuses, statusLabel } from './JobSummary'
+import { averageSlippage, formatCost, JobTitle, SliceMarks, statuses, statusLabel } from './JobSummary'
 import { SliceLog } from './SliceLog'
 
 type Props = {
@@ -21,10 +21,12 @@ export function JobRow({ job, open, onToggle, onStatusChange }: Props) {
   const [confirming, setConfirming] = useState(false)
   const active = job.status === 'running' || job.status === 'paused'
   const filled = job.log.reduce((sum, slice) => sum + slice.amountTao, 0)
-  const average = averageSlippage(job)
-  const slippage = average === null ? '—' : average < 0.005 ? '0.00%' : `-${average.toFixed(2)}%`
-  // Each slice is measured from the price it met, so this is not the cost of the whole order.
-  const measure = job.totalSlices > 1 ? 'slippage per slice' : 'slippage'
+  // The whole order against the price it started from. A rebalance has no single starting price, so it shows its slices.
+  const total = job.costPct ?? null
+  const pct = total ?? averageSlippage(job)
+  const cost = pct === null ? '—' : formatCost(pct)
+  const measure =
+    total !== null || pct === null ? (active ? 'cost so far' : 'total cost') : job.totalSlices > 1 ? 'slippage per slice' : 'slippage'
 
   const closeConfirm = () => {
     setConfirming(false)
@@ -72,12 +74,12 @@ export function JobRow({ job, open, onToggle, onStatusChange }: Props) {
                 {job.status === 'dry-run' ? 'simulated' : 'filled'}
               </>
             )}
-            {average !== null && <span className="lg:hidden">, {slippage} {measure}</span>}
+            {pct !== null && <span className="lg:hidden">, {cost} {measure}</span>}
           </p>
         </div>
 
         <p className="text-right text-sm tabular-nums text-ink max-lg:hidden">
-          {slippage}
+          {cost}
           <span className="mt-0.5 block text-[13px] text-muted">{measure}</span>
         </p>
 

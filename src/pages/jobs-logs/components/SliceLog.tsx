@@ -34,7 +34,7 @@ export function SliceLog({ job }: { job: Job }) {
         ) : (
           <>
             Slippage cap {job.maxSlippagePct}%, {job.intervalBlocks} {job.intervalBlocks === 1 ? 'block' : 'blocks'}{' '}
-            between slices.{limitLine(job, currentBlock)}
+            between slices.{limitLine(job, currentBlock)}{costLine(job)}
           </>
         )}
         {job.validatorHotkey && (
@@ -214,6 +214,15 @@ function limitLine(job: Job, headBlock: number) {
   const send = job.onExpiry === 'send'
   if (left <= 0) return send ? `${limit} no longer applies, because its time ran out.` : `${limit}. Its time ran out.`
   return `${limit} for another ${formatMinutes(blocksToMinutes(left))}, then ${send ? 'the rest is sent anyway' : 'it stops'}.`
+}
+
+/** " In all it cost 2.07%, or 1.04 TAO, ..." Empty until something fills, and for a rebalance. */
+function costLine(job: Job) {
+  if (job.costPct == null || job.log.length < 2) return ''
+  const filled = job.log.reduce((sum, slice) => sum + slice.amountTao, 0)
+  const lost = Math.abs((job.costPct / 100) * filled)
+  const result = job.costPct < 0 ? 'came out ahead by' : 'cost'
+  return ` In all, the order ${job.status === 'running' || job.status === 'paused' ? 'has so far ' : ''}${result} ${Math.abs(job.costPct).toFixed(2)}% (about ${formatTao(lost)}) against the price before its first slice, swap fee included. The slippage below is each slice on its own.`
 }
 
 /** What happens next, or how it ended. */
