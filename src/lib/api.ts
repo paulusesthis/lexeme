@@ -20,8 +20,12 @@ export type LocalWalletInfo = {
 export type ValidatorResponse = {
   hotkey: string
   name: string
-  /** From the latest payout, after their take. */
+  /** What stakers earned over the last `apyDays`, after the validator's take. */
   netApy: number | null
+  /** Days of history behind the APY, at most 7. Zero means only the latest payout. */
+  apyDays: number
+  /** On how many of those days stakers earned something. Null if the subnet pays less than daily. */
+  daysPaid: number | null
   takePct: number
   stakedAlpha: number
   sharePct: number

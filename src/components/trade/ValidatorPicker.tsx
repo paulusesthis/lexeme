@@ -40,6 +40,13 @@ export function useValidators(netuid: number, network: NetworkId) {
   return fresh ? { loading: false, list: fresh.list } : { loading: true, list: null }
 }
 
+/** Anything short of a full week of payouts. Empty when there is nothing to point out. */
+function record({ apyDays, daysPaid }: ValidatorResponse) {
+  if (apyDays === 0) return 'Latest payout only'
+  if (daysPaid !== null && daysPaid < apyDays) return `Paid ${daysPaid} of ${apyDays} days`
+  return apyDays < 7 ? `${apyDays} ${apyDays === 1 ? 'day' : 'days'} of history` : ''
+}
+
 export const shortKey = (hotkey: string) => `${hotkey.slice(0, 6)}…${hotkey.slice(-4)}`
 
 type Props = {
@@ -224,6 +231,7 @@ function ValidatorList({
               <span className="mt-0.5 block text-[12px] tabular-nums text-faint" title={v.hotkey}>
                 {shortKey(v.hotkey)}
               </span>
+              {record(v) && <span className="mt-0.5 block text-[12px] text-amber-200">{record(v)}</span>}
             </span>
             <span className="shrink-0 text-right text-[13px] tabular-nums">
               <span className="text-ink">{formatPct(v.netApy)}</span>
@@ -236,8 +244,8 @@ function ValidatorList({
       </ul>
       {found.length === 0 && <p className="px-3 pb-4 pt-2 text-sm text-muted">No validator matches “{query.trim()}”.</p>}
       <p className="border-t border-line px-3 py-2.5 text-pretty text-[12px] leading-[1.45] text-faint">
-        Largest stake first, after the recommended one. Net APY is from the latest payout, after the validator’s take,
-        and changes over time.
+        Largest stake first, after the recommended one. Net APY is what stakers earned over the last 7 days, after the
+        validator’s take, as a yearly rate. It changes over time.
       </p>
     </div>
   )

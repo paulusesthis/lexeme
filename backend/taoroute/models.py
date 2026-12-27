@@ -31,11 +31,14 @@ class SubnetPool(BaseModel):
 
 
 class Validator(BaseModel):
-    """Someone to stake with on one subnet, and what they paid stakers in the latest epoch."""
+    """Someone to stake with on one subnet, and what they have been paying stakers."""
 
     hotkey: str
     name: str = ""  # Set on-chain by its owner and not verified by anyone, so always show the hotkey too.
-    netApy: Optional[float] = None  # After their take
+    netApy: Optional[float] = None  # After their take, over the last `apyDays`
+    apyDays: int = 0  # Days of history behind netApy, at most 7. Zero means only the latest payout.
+    daysPaid: Optional[int] = None  # On how many of those days stakers earned something
+    paying: bool = True  # Whether they paid stakers at the latest payout. Only these can be staked with.
     takePct: float
     stakedAlpha: float
     sharePct: float  # Of the stake held by all of this subnet's validators

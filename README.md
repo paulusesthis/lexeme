@@ -162,7 +162,7 @@ Every route and its fields are described at `/openapi.json`, using the same toke
 
 **Sending.** Before every slice, the daemon reads the pool again and pauses the order if the slice would pass your cap. It then signs `add_stake_limit`, `remove_stake_limit` or `move_stake_limit` with a price limit, so the chain itself rejects a bad fill. A rejected slice is retried twice, then the order pauses.
 
-**Choosing a validator.** Lexeme compares what stakers earned in the latest payout, after each validator's take, among those holding at least 1% of the subnet's stake. An order stays with one validator from start to finish.
+**Choosing a validator.** Lexeme compares what stakers really earned over the last 7 days, after each validator's take, among those holding at least 1% of the subnet's stake. The chain keeps each validator's total stake and total shares. Staking and unstaking leave the stake per share alone, and only payouts raise it, so its growth over a week is the exact return. Lexeme reads it once per day of that week, which also shows how many of those days a validator paid. If the history cannot be read, it uses the latest payout and says so. An order stays with one validator from start to finish.
 
 **Changing validator.** This uses the chain's `move_stake` call with the same subnet on both sides. No pool is involved, so there is no slippage or swap fee, only a network fee of about 0.0004 TAO. It moves everything you hold with one validator, and is refused while another order is trading on that subnet.
 
@@ -195,7 +195,7 @@ To host the web terminal separately from the API, build it with `VITE_API_URL` s
 
 - **Costs are estimates.** Other people's trades can make an order cost more or less while it runs, and each slice pays its own network fee of about 0.001 TAO. The costs shown include slippage and the chain's swap fee, but not that network fee. The cap applies to each slice, not to the whole order. A price limit covers the whole order, unless you choose to send the rest anyway.
 - **Your machine has to stay on.** Orders and watchers only run while Lexeme does. Unlike the chain's own limit orders, a stop-loss here cannot fire while your machine is off.
-- **APY looks at one payout.** Next: compare validators over many payouts and by uptime.
+- **APY looks back, not ahead.** It is the last 7 days as a yearly rate, in Alpha. It does not include changes in the Alpha price, and the next week can differ.
 - **No alerts yet.** Next: webhook and Telegram messages when an order fills, pauses or triggers.
 - **No mainnet trading in the web terminal yet.** Real trades have only been made on testnet so far. Next: a clear confirmation step and hardware wallet support.
 

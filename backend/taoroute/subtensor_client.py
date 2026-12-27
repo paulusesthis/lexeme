@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import itertools
 import json
 import logging
 import math
@@ -53,6 +54,9 @@ MAX_NAME_LENGTH = 32
 MAX_URL_LENGTH = 500
 VALIDATORS_TTL = 600.0
 MIN_VALIDATOR_SHARE_PCT = 1.0
+# How far back validator returns are measured, and how long to wait for that before using the latest payout.
+HISTORY_DAYS = 7
+HISTORY_TIMEOUT = 12.0
 SANDBOX_START_TAO = 500.0
 
 # Whose sandbox the current request or daemon tick is for. Only set on the hosted demo.
@@ -183,14 +187,28 @@ def netuid_from_hex(two_bytes: str) -> int:
     return int.from_bytes(bytes.fromhex(two_bytes), "little")
 
 
-async def paged_keys(call: Callable[[str, list[Any]], Awaitable[Any]], prefix: str) -> list[str]:
-    """Every key under a prefix. Nodes return at most 1000 at a time."""
+async def paged_keys(
+    call: Callable[[str, list[Any]], Awaitable[Any]], prefix: str, block_hash: Optional[str] = None
+) -> list[str]:
+    """Every key under a prefix, now or at an earlier block. Nodes return at most 1000 at a time."""
+    at = [block_hash] if block_hash else []
     keys: list[str] = []
     while True:
-        page = await call("state_getKeysPaged", [prefix, 1000, keys[-1] if keys else None])
+        page = await call("state_getKeysPaged", [prefix, 1000, keys[-1] if keys else None, *at])
         keys += page
         if len(page) < 1000:
             return keys
+
+
+async def read_values(
+    call: Callable[[str, list[Any]], Awaitable[Any]], keys: list[str], block_hash: Optional[str] = None
+) -> dict[str, Optional[str]]:
+    """Any number of stored values, now or at an earlier block."""
+    at = [block_hash] if block_hash else []
+    values: dict[str, Optional[str]] = {}
+    for i in range(0, len(keys), KEYS_PER_READ):
+        values.update((await call("state_queryStorageAt", [keys[i : i + KEYS_PER_READ], *at]))[0]["changes"])
+    return values
 
 
 class SubnetIdentity(NamedTuple):
@@ -316,6 +334,22 @@ def pick_unstake_position(positions: list[StakePosition], netuid: int, alpha_rao
     raise LexemeError(f"No single validator position on SN{netuid} is large enough for this slice.")
 
 
+def share_price(alpha_hex: Optional[str], shares_hex: Optional[str]) -> Optional[float]:
+    """
+    Alpha per share of a validator's stake (TotalHotkeyAlpha over TotalHotkeySharesV2). Staking and unstaking
+    leave it alone and only payouts to stakers raise it, so its growth is exactly what a staker earned.
+    """
+    alpha, raw = decode_uint_le(alpha_hex), bytes.fromhex((shares_hex or "0x")[2:])
+    if not alpha or len(raw) != 24:
+        return None
+    try:
+        # A u128 mantissa and an i64 power of ten.
+        shares = int.from_bytes(raw[:16], "little") * 10.0 ** int.from_bytes(raw[16:], "little", signed=True)
+        return alpha / shares
+    except (OverflowError, ZeroDivisionError):
+        return None
+
+
 def compound_pct(rate: float, periods: float) -> Optional[float]:
     """A year of compounding, in percent. None when one odd epoch makes the result meaningless."""
     try:
@@ -382,15 +416,48 @@ def pubkey_to_ss58(pubkey: bytes) -> str:
     return text
 
 
+def share_keys(hashed_hotkey: str, netuid_hex: str) -> tuple[str, str, str]:
+    """Where a validator's stake, its shares and the generation of its share pool are kept."""
+    return tuple(  # type: ignore[return-value]
+        storage_prefix(item) + hashed_hotkey + netuid_hex
+        for item in ("TotalHotkeyAlpha", "TotalHotkeySharesV2", "AlphaSharePoolEpoch")
+    )
+
+
+class PastReturn(NamedTuple):
+    rate: float  # What stakers earned over the whole period, as a fraction of their stake
+    days: int
+    days_paid: int
+
+
+def weekly_return(snapshots: list[dict[str, Optional[str]]], keys: tuple[str, str, str]) -> Optional[PastReturn]:
+    """What a validator's stakers earned, from daily snapshots with the newest first. None without a full day."""
+    stake_key, shares_key, pool_key = keys
+    prices: list[float] = []
+    for at in snapshots:
+        price = share_price(at.get(stake_key), at.get(shares_key))
+        # Shares start over when a pool empties, so prices from before that cannot be compared.
+        if not price or at.get(pool_key) != snapshots[0].get(pool_key):
+            break
+        prices.append(price)
+    if len(prices) < 2:
+        return None
+    paid = sum(newer / older - 1.0 > 1e-9 for newer, older in zip(prices, prices[1:]))
+    return PastReturn(max(0.0, prices[0] / prices[-1] - 1.0), len(prices) - 1, paid)
+
+
 def recommend_validator(validators: list[Validator]) -> Optional[Validator]:
     """
     The best return after take, among validators holding a real share of the subnet's stake: the very top
-    is usually someone tiny whose latest epoch was a fluke. Near-ties go to whoever holds more stake.
+    is usually someone tiny. Those with the longest record come first, so a good first day does not beat a
+    good week. Near-ties go to whoever holds more stake.
     """
-    earning = [v for v in validators if v.netApy]
+    earning = [v for v in validators if v.netApy and v.paying]
     pool = [v for v in earning if v.sharePct >= MIN_VALIDATOR_SHARE_PCT] or earning
     if not pool:
         return None
+    longest = max(v.apyDays for v in pool)
+    pool = [v for v in pool if v.apyDays == longest]
     best = max(v.netApy or 0.0 for v in pool)
     return max((v for v in pool if (v.netApy or 0.0) >= best * 0.99), key=lambda v: v.stakedAlpha)
 
@@ -900,47 +967,98 @@ class SubtensorClient:
 
     @asynccontextmanager
     async def _side_connection(self, url: str) -> AsyncIterator[Callable[[str, list[Any]], Awaitable[Any]]]:
-        """A connection of its own for slow bulk reads, so they never hold up prices or trades."""
+        """
+        A connection of its own for slow bulk reads, so they never hold up prices or trades.
+        Several calls may wait on it at once.
+        """
         async with websockets.connect(url, open_timeout=10, close_timeout=2, max_size=MAX_REPLY_BYTES) as ws:
+            waiting: dict[int, asyncio.Future[Any]] = {}
+            ids = itertools.count(1)
+
+            async def listen() -> None:
+                try:
+                    async for raw in ws:
+                        reply = json.loads(raw)
+                        found = waiting.pop(reply.get("id"), None)
+                        if found and not found.done():
+                            found.set_result(reply)
+                finally:
+                    for left in waiting.values():
+                        if not left.done():
+                            left.set_exception(RuntimeError("The node closed the connection."))
 
             async def call(method: str, params: list[Any]) -> Any:
-                await ws.send(json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}))
-                reply = json.loads(await asyncio.wait_for(ws.recv(), timeout=30))
+                if listener.done():
+                    raise RuntimeError("The node closed the connection.")
+                request = next(ids)
+                answer = waiting[request] = asyncio.get_running_loop().create_future()
+                try:
+                    await ws.send(json.dumps({"jsonrpc": "2.0", "id": request, "method": method, "params": params}))
+                    reply = await asyncio.wait_for(answer, timeout=30)
+                finally:
+                    waiting.pop(request, None)
                 if "error" in reply:
                     raise RuntimeError(reply["error"])
                 return reply["result"]
 
-            yield call
+            listener = asyncio.create_task(listen())
+            try:
+                yield call
+            finally:
+                listener.cancel()
+                await asyncio.gather(listener, return_exceptions=True)
 
     async def _fetch_yields(self, network: NetworkId) -> dict[int, dict[str, float]]:
         """
-        Stake-weighted yield across each subnet's validators, from the dividends the chain
-        paid in its latest epoch, compounded over a year. Measured in Alpha, not TAO.
+        Stake-weighted yield across the validators paying on each subnet, over the last week and compounded
+        over a year. Where that is not known, from the latest payout. Measured in Alpha, not TAO.
         """
         subnets = await self._subnets(network)
-        stake_prefix, take_prefix = storage_prefix("TotalHotkeyAlpha"), storage_prefix("Delegates")
+        take_prefix = storage_prefix("Delegates")
         async with self._side_connection(ENDPOINTS[network]) as call:
             # Keys are prefix + netuid (2 bytes) + hashed hotkey (48 bytes).
-            rows: list[tuple[int, str, str, str]] = []
+            rows: list[tuple[int, str, str, tuple[str, str, str]]] = []
             for key in await paged_keys(call, storage_prefix("AlphaDividendsPerSubnet")):
                 netuid, hashed_hotkey = netuid_from_hex(key[66:70]), key[70:]
                 if netuid in subnets:
-                    rows.append((netuid, key, stake_prefix + hashed_hotkey + key[66:70], take_prefix + hashed_hotkey))
+                    rows.append((netuid, key, take_prefix + hashed_hotkey, share_keys(hashed_hotkey, key[66:70])))
             tempo_keys = {n: storage_key_u16_identity("SubtensorModule", "Tempo", n) for n in {row[0] for row in rows}}
-            wanted = list({*(k for row in rows for k in row[1:]), *tempo_keys.values()})
-            values: dict[str, Optional[str]] = {}
-            for i in range(0, len(wanted), KEYS_PER_READ):
-                values.update((await call("state_queryStorageAt", [wanted[i : i + KEYS_PER_READ]]))[0]["changes"])
+            values = await read_values(
+                call, list({*(k for _, *keys, places in rows for k in (*keys, places[0])), *tempo_keys.values()})
+            )
+            # Only validators that count are worth looking up a week back. It saves the node tens of megabytes.
+            paying: dict[int, int] = {}
+            for netuid, _, _, places in rows:
+                paying[netuid] = paying.get(netuid, 0) + (decode_uint_le(values.get(places[0])) or 0)
+            large = [
+                places
+                for netuid, _, _, places in rows
+                if (decode_uint_le(values.get(places[0])) or 0) * 100 >= paying[netuid] * MIN_VALIDATOR_SHARE_PCT
+            ]
+            values.update(await read_values(call, [k for places in large for k in places[1:]]))
+
+        week_ago: dict[str, Optional[str]] = {}
+        try:
+            week_ago = await self._read_week_ago(network, [k for places in large for k in places])
+        except Exception as exc:
+            log.warning("Using only the latest payouts on %s: %s", network, exc)
 
         totals: dict[int, list[float]] = {}
-        for netuid, dividend_key, stake_key, take_key in rows:
+        weeks: dict[int, list[float]] = {}  # Stake with a week of history, and what that week added to it
+        for netuid, dividend_key, take_key, (stake_key, shares_key, pool_key) in rows:
             take_raw = decode_uint_le(values.get(take_key))
             take = DEFAULT_VALIDATOR_TAKE if take_raw is None else take_raw / 65535
             dividend = decode_uint_le(values.get(dividend_key)) or 0  # Already net of take
             total = totals.setdefault(netuid, [0.0, 0.0, 0.0])
             total[0] += dividend
             total[1] += dividend / (1.0 - take) if take < 1.0 else 0.0
-            total[2] += decode_uint_le(values.get(stake_key)) or 0
+            stake = decode_uint_le(values.get(stake_key)) or 0
+            total[2] += stake
+            before, after = (share_price(at.get(stake_key), at.get(shares_key)) for at in (week_ago, values))
+            if before and after and week_ago.get(pool_key) == values.get(pool_key):
+                week = weeks.setdefault(netuid, [0.0, 0.0])
+                week[0] += stake
+                week[1] += stake * max(0.0, after / before - 1.0)
 
         yields: dict[int, dict[str, float]] = {}
         for netuid, (net, gross, stake) in totals.items():
@@ -948,16 +1066,30 @@ class SubtensorClient:
             if not tempo or stake <= 0 or net <= 0:
                 continue
             epochs = BLOCKS_PER_DAY * 365 / (tempo + 1)
-            net_apy, raw_apy = compound_pct(net / stake, epochs), compound_pct(gross / stake, epochs)
+            rate = net / stake
+            known, earned = weeks.get(netuid, (0.0, 0.0))
+            if known >= stake / 2 and earned > 0:
+                rate, epochs = earned / known, 365 / HISTORY_DAYS
+            net_apy, raw_apy = compound_pct(rate, epochs), compound_pct(rate * gross / net, epochs)
             if net_apy is not None and raw_apy is not None:
                 yields[netuid] = {"netApy": net_apy, "rawApy": raw_apy}
         return yields
 
-    async def get_validators(self, network: NetworkId, netuid: int) -> list[Validator]:
+    async def _read_week_ago(self, network: NetworkId, keys: list[str]) -> dict[str, Optional[str]]:
+        async with self._side_connection(HISTORY_ENDPOINTS[network]) as call:
+            block = int((await call("chain_getHeader", []))["number"], 16) - HISTORY_DAYS * BLOCKS_PER_DAY
+            return await read_values(call, keys, await call("chain_getBlockHash", [block])) if block > 0 else {}
+
+    async def get_validators(self, network: NetworkId, netuid: int, recent: bool = False) -> list[Validator]:
         """
-        Everyone who paid stakers on this subnet in its latest epoch, recommended first, then by stake.
+        Everyone who paid stakers on this subnet at its latest payout, recommended first, then by stake.
         Empty if nobody did. Raises ChainUnavailable if that could not be read.
+        `recent` adds those who missed the latest payout but paid at some point in the last week.
         """
+        validators = await self._all_validators(network, netuid)
+        return validators if recent else [v for v in validators if v.paying]
+
+    async def _all_validators(self, network: NetworkId, netuid: int) -> list[Validator]:
         key = (network, netuid)
         cached = self._cache_validators.get(key)
         if cached and time.time() - cached[0] < VALIDATORS_TTL:
@@ -976,51 +1108,94 @@ class SubtensorClient:
         finally:
             if read.done():
                 self._validator_reads.pop(key, None)
-        self._cache_validators[key] = (time.time(), validators)
+        # Without any history, count this as nearly expired so the next try comes soon.
+        age = 0.0 if any(v.apyDays for v in validators) else VALIDATORS_TTL - 60.0
+        self._cache_validators[key] = (time.time() - age, validators)
         return validators
+
+    async def _read_past_week(
+        self, network: NetworkId, netuid_hex: str, paying: Awaitable[set[str]]
+    ) -> tuple[set[str], list[dict[str, Optional[str]]]]:
+        """
+        The stake, shares and pool generation of each validator 1 to 7 days ago, newest first.
+        Covers those `paying` now and anyone else who paid stakers on one of those days, and returns them all.
+        """
+        dividends = storage_prefix("AlphaDividendsPerSubnet") + netuid_hex
+        async with self._side_connection(HISTORY_ENDPOINTS[network]) as call:
+            head = int((await call("chain_getHeader", []))["number"], 16)
+            blocks = [head - day * BLOCKS_PER_DAY for day in range(1, HISTORY_DAYS + 1)]
+            hashes = await asyncio.gather(*(call("chain_getBlockHash", [b]) for b in blocks if b > 0))
+            paid = await asyncio.gather(*(paged_keys(call, dividends, h) for h in hashes))
+            hashed = await paying | {key[70:] for page in paid for key in page}
+            keys = [k for h in hashed for k in share_keys(h, netuid_hex)]
+            return hashed, list(await asyncio.gather(*(read_values(call, keys, h) for h in hashes)))
 
     async def _fetch_validators(self, network: NetworkId, netuid: int) -> list[Validator]:
         suffix = struct.pack("<H", netuid).hex()
-        stake_prefix, take_prefix = storage_prefix("TotalHotkeyAlpha"), storage_prefix("Delegates")
+        take_prefix = storage_prefix("Delegates")
         owner_prefix, identity_prefix = storage_prefix("Owner"), storage_prefix("IdentitiesV2")
         tempo_key = storage_prefix("Tempo") + suffix
-        async with self._side_connection(ENDPOINTS[network]) as call:
+        # Keys are prefix (66 characters with 0x), netuid (4), then the hashed hotkey ending in the hotkey itself.
+        dividends = storage_prefix("AlphaDividendsPerSubnet") + suffix
+        paying: asyncio.Future[set[str]] = asyncio.get_running_loop().create_future()
 
-            async def read(keys: list[str]) -> dict[str, Optional[str]]:
-                return dict((await call("state_queryStorageAt", [keys]))[0]["changes"]) if keys else {}
+        async def read_history() -> tuple[set[str], list[dict[str, Optional[str]]]]:
+            return await asyncio.wait_for(self._read_past_week(network, suffix, paying), HISTORY_TIMEOUT)
 
-            # Keys are prefix (66 characters with 0x), netuid (4), then the hashed hotkey ending in the hotkey itself.
-            dividend_keys = await paged_keys(call, storage_prefix("AlphaDividendsPerSubnet") + suffix)
-            hashed = [key[70:] for key in dividend_keys]
-            values = await read(
-                [tempo_key, *dividend_keys]
-                + [k for h in hashed for k in (stake_prefix + h + suffix, take_prefix + h, owner_prefix + h)]
-            )
-            owners = {h: values.get(owner_prefix + h) for h in hashed}
-            identity_keys = {
-                owner: identity_prefix + hashlib.blake2b(bytes.fromhex(owner[2:]), digest_size=16).hexdigest() + owner[2:]
-                for owner in owners.values()
-                if owner
-            }
-            identities = await read(list(identity_keys.values()))
+        # Started before connecting for the latest figures, so nobody waits for one and then the other.
+        history = asyncio.create_task(read_history())
+        try:
+            async with self._side_connection(ENDPOINTS[network]) as call:
+                found = {key[70:] for key in await paged_keys(call, dividends)}
+                paying.set_result(found)
+                past: list[dict[str, Optional[str]]] = []
+                try:
+                    found, past = await history
+                except Exception as exc:
+                    log.warning("Using only the latest payout for SN%s on %s: %r", netuid, network, exc)
+                hashed = sorted(found)
+                values = await read_values(
+                    call,
+                    [tempo_key]
+                    + [k for h in hashed for k in (dividends + h, take_prefix + h, owner_prefix + h, *share_keys(h, suffix))],
+                )
+                owners = {h: values.get(owner_prefix + h) for h in hashed}
+                identity_keys = {
+                    owner: identity_prefix + hashlib.blake2b(bytes.fromhex(owner[2:]), digest_size=16).hexdigest() + owner[2:]
+                    for owner in owners.values()
+                    if owner
+                }
+                identities = await read_values(call, list(identity_keys.values()))
+        finally:
+            history.cancel()
+            await asyncio.gather(history, return_exceptions=True)
 
         tempo = decode_uint_le(values.get(tempo_key))
-        stakes = {h: decode_uint_le(values.get(stake_prefix + h + suffix)) or 0 for h in hashed}
+        stakes = {h: decode_uint_le(values.get(share_keys(h, suffix)[0])) or 0 for h in hashed}
         total = sum(stakes.values())
         if not tempo or not total:
             return []
         validators = []
-        for key, h in zip(dividend_keys, hashed):
-            dividend, stake = decode_uint_le(values.get(key)) or 0, stakes[h]
-            if not dividend or not stake:
+        for h in hashed:
+            dividend, stake = decode_uint_le(values.get(dividends + h)) or 0, stakes[h]
+            week = weekly_return([values, *past], share_keys(h, suffix))
+            if not stake or not (dividend or (week and week.days_paid)):
                 continue
+            if week and dividend and not week.days_paid:
+                week = None  # This subnet pays less than once a week.
             take = decode_uint_le(values.get(take_prefix + h))
             owner = owners[h]
             validators.append(
                 Validator(
                     hotkey=pubkey_to_ss58(bytes.fromhex(h[-64:])),
                     name=decode_subnet_identity(identities.get(identity_keys[owner])).name if owner else "",
-                    netApy=compound_pct(dividend / stake, BLOCKS_PER_DAY * 365 / (tempo + 1)),
+                    netApy=compound_pct(week.rate, 365 / week.days)
+                    if week
+                    else compound_pct(dividend / stake, BLOCKS_PER_DAY * 365 / (tempo + 1)),
+                    apyDays=week.days if week else 0,
+                    # On a subnet that pays less than daily, a day without a payout says nothing.
+                    daysPaid=week.days_paid if week and tempo < BLOCKS_PER_DAY else None,
+                    paying=dividend > 0,
                     takePct=round((DEFAULT_VALIDATOR_TAKE if take is None else take / 65535) * 100, 1),
                     stakedAlpha=round(stake / RAO, 2),
                     sharePct=round(stake / total * 100, 2),
@@ -1233,7 +1408,7 @@ class SubtensorClient:
     async def get_held_yields(self, network: NetworkId) -> dict[int, Optional[float]]:
         """
         Net APY this wallet earns on each subnet it holds, from the validators its stake is really with.
-        A validator that did not pay at the latest payout counts as zero. None where that could not be read.
+        A validator that paid nothing in the last week counts as zero. None where that could not be read.
         """
         staked = (await self.get_wallet(network)).stakedByNetuid
         at_once = asyncio.Semaphore(3)  # Each subnet not read lately opens its own connection to the public node.
@@ -1241,7 +1416,7 @@ class SubtensorClient:
         async def earned(netuid: int) -> Optional[float]:
             async with at_once:
                 try:
-                    if not await self.get_validators(network, netuid):
+                    if not await self.get_validators(network, netuid, recent=True):
                         return 0.0
                     held = await self.get_holdings(network, netuid, max_age=10.0)
                 except ChainUnavailable:
@@ -1259,7 +1434,7 @@ class SubtensorClient:
         pool = (await self.get_live_pools(network)).get(netuid)
         if pool is None:
             return []
-        validators = {v.hotkey: v for v in await self.get_validators(network, netuid)}
+        validators = {v.hotkey: v for v in await self.get_validators(network, netuid, recent=True)}
         if self._wallet_mode == "local":
             positions = await self.get_stake_positions(network, self.address_of(self._selected_wallet_name), max_age=max_age)
             held = {
@@ -1273,7 +1448,8 @@ class SubtensorClient:
             rest = 1.0 - sum(shares.values())
             if validators and rest > 1e-6:
                 # Sandbox stake nobody chose a validator for. Count it as being with the largest.
-                largest = max(validators.values(), key=lambda v: v.stakedAlpha).hotkey
+                paying = [v for v in validators.values() if v.paying] or list(validators.values())
+                largest = max(paying, key=lambda v: v.stakedAlpha).hotkey
                 held[largest] = held.get(largest, 0.0) + alpha * rest
         holdings = []
         for hotkey, amount in held.items():
@@ -1288,7 +1464,7 @@ class SubtensorClient:
                     amountTao=round(amount * pool.alphaPrice, 4),
                     alpha=round(amount, 4),
                     netApy=known.netApy if known else None,
-                    paying=known is not None,
+                    paying=known is not None and known.paying,
                 )
             )
         return sorted(holdings, key=lambda h: -h.amountTao)

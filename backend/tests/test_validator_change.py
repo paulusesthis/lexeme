@@ -106,6 +106,12 @@ def test_the_apy_shown_is_what_the_held_validators_pay(engine, paying):
     assert run(paying.get_held_yields("testnet")) == {1: 44.0}
     stake(engine, paying, 60, THIRD)
     assert run(paying.get_held_yields("testnet")) == {1: 26.0}  # 20 TAO at 44% and 60 at 20%
+    # It missed the latest payout, but it did earn something this week.
+    paying.validators[1][2] = validator(THIRD, "Third", 12.0, 50).model_copy(update={"paying": False})
+    assert run(paying.get_held_yields("testnet")) == {1: 20.0}
+    assert {h.name: h.paying for h in run(paying.get_holdings("testnet", 1))} == {"Third": False, "Best": True}
+    with pytest.raises(InvalidOrder, match="not paying stakers"):
+        run(engine.submit_validator_change(change(toHotkey=THIRD, fromHotkey=TO)))
     paying.validators[1] = []
     assert run(paying.get_held_yields("testnet")) == {1: 0.0}
     paying.validators = None

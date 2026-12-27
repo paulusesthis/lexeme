@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import time
 from contextlib import asynccontextmanager
 
 import pytest
@@ -10,7 +11,8 @@ from taoroute.errors import ChainUnavailable, InvalidOrder
 from taoroute.models import RebalanceExecuteRequest, TargetWeight, TwapRequest, Validator, WatcherCreate
 from taoroute.storage import Storage
 from taoroute.subtensor_client import (
-    RAO, StakePosition, SubtensorClient, build_stake_call, pubkey_to_ss58, recommend_validator, ss58_to_pubkey, storage_prefix,
+    RAO, StakePosition, SubtensorClient, build_stake_call, pubkey_to_ss58, recommend_validator, share_price, ss58_to_pubkey,
+    storage_prefix,
 )
 
 from test_subnets import FakeNode, name_hex, u64
@@ -208,6 +210,84 @@ def test_reading_validators_from_the_chain(node):
     assert [(v.hotkey, v.name, v.takePct, v.recommended) for v in found[:2]] == [(best, "tao.bot", 0.0, True), (big, "Yu ma", 9.0, False)]
     assert len(found) == 3 and found[2].takePct == 18.0 and found[2].netApy is None, "an absurd yield is blank, not a winner"
     assert found[0].sharePct == 25.31
+
+
+def week(node, letter, dividend, daily, growth=0.001, take=0.0, stake=20_000, pools=None):
+    """
+    A validator with 7 days behind it. `daily` says whether it paid on each day, newest first, and None
+    stands for a day before it existed. `pools` is the generation of its share pool on each day.
+    """
+    hotkey = add(node, letter, dividend, stake, take=take)
+    node.head = 100_000
+    dividends, alpha, shares, pool = (storage_prefix(i) for i in ("AlphaDividendsPerSubnet", "TotalHotkeyAlpha", "TotalHotkeySharesV2", "AlphaSharePoolEpoch"))
+    hashed = next(k for k in node.storage if k.startswith(alpha) and k.endswith(letter * 64 + "0800"))[66:-4]
+    price = 1.0
+    for day in range(8):
+        at = node.storage if day == 0 else node.past.setdefault(node.head - day * 7200, {})
+        if day and daily[day - 1] is None:
+            break
+        # Stake comes and goes from day to day, and the shares with it. Only the price per share counts.
+        amount = stake * RAO * (1 + day)
+        at[alpha + hashed + "0800"] = u64(int(amount))
+        at[shares + hashed + "0800"] = "0x" + (int(amount / price * 1000).to_bytes(16, "little") + (-3).to_bytes(8, "little", signed=True)).hex()
+        if pools and pools[day]:
+            at[pool + hashed + "0800"] = u64(pools[day])
+        if day < 7 and daily[day]:
+            price /= 1 + growth
+            node.past.setdefault(node.head - (day + 1) * 7200, {})[dividends + hashed] = u64(1)
+    return hotkey
+
+
+def test_share_price_reads_the_chains_number_format():
+    # Chutes on SN64, 2026-12-27: the mantissa is a u128 and the exponent a signed power of ten.
+    raw = "0xc9e136e90ffe338f1100000000000000faffffffffffffff"
+    assert share_price(u64(10**15), raw) == pytest.approx(10**15 / (0x118F33FE0FE936E1C9 * 1e-6))
+    for alpha, shares in ((None, raw), (u64(5), None), (u64(0), raw), (u64(5), "0x" + "00" * 24), (u64(5), "0x00")):
+        assert share_price(alpha, shares) is None
+
+
+def test_apy_is_what_stakers_earned_over_the_week(node):
+    steady = week(node, "a", 1, [True] * 7)
+    patchy = week(node, "b", 1, [True, False, False, True, False, False, True], growth=0.002)
+    stopped = week(node, "c", 0, [False, False, True, True, True, True, True], growth=0.004)
+    fresh = week(node, "d", 1, [True, True, None], growth=0.05)
+    never = week(node, "e", 0, [False] * 7)
+    found = {v.hotkey: v for v in run(node.client.get_validators("testnet", 8, recent=True))}
+    assert never not in found
+    assert {h: (v.daysPaid, v.apyDays, v.paying) for h, v in found.items()} == {
+        steady: (7, 7, True), patchy: (3, 7, True), stopped: (5, 7, False), fresh: (2, 2, True),
+    }
+    assert found[steady].netApy == pytest.approx((1.001**365 - 1) * 100, abs=0.2)
+    assert found[patchy].netApy == pytest.approx((1.002 ** (3 * 365 / 7) - 1) * 100, abs=0.2)
+    # Not the one that stopped, and not the one with two good days.
+    assert [h for h, v in found.items() if v.recommended] == [steady]
+    assert stopped not in {v.hotkey for v in run(node.client.get_validators("testnet", 8))}
+
+
+def test_a_subnet_that_pays_less_than_weekly_uses_its_latest_payout(node):
+    week(node, "a", 1.2, [False] * 7)
+    node.storage[storage_prefix("Tempo") + "0800"] = "0xffff"
+    (found,) = run(node.client.get_validators("testnet", 8))
+    assert (found.apyDays, found.daysPaid) == (0, None) and found.netApy == pytest.approx(0.24, abs=0.05)
+
+
+def test_shares_that_started_over_are_not_compared(node):
+    hotkey = week(node, "a", 1, [True] * 7, pools=[2, 2, 2, 1, 1, 1, 1, 1])
+    (found,) = run(node.client.get_validators("testnet", 8))
+    assert (found.hotkey, found.apyDays, found.daysPaid) == (hotkey, 2, 2)
+
+
+def test_without_history_the_latest_payout_is_used(node, monkeypatch):
+    week(node, "a", 1.2, [True] * 7)
+
+    async def down(*_):
+        raise RuntimeError("no history")
+
+    monkeypatch.setattr(node.client, "_read_past_week", down)
+    (found,) = run(node.client.get_validators("testnet", 8))
+    assert (found.apyDays, found.daysPaid, found.recommended) == (0, None, True) and found.netApy == pytest.approx(55, abs=1)
+    saved_at = node.client._cache_validators[("testnet", 8)][0]
+    assert time.time() - saved_at > 500, "tried again within a minute, not in ten"
 
 
 def test_many_visitors_share_one_read_and_an_old_list_survives_failure(node):

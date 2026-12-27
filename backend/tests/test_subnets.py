@@ -34,6 +34,7 @@ class FakeNode:
 
     def __init__(self):
         self.storage, self.reads, self.down = {}, [], False
+        self.head, self.past = 16, {}  # Storage at earlier blocks, by block number
 
     def subnet(self, netuid, tao=100, alpha=1000, enabled="0x01", mechanism="0x0100", name=None, logo=""):
         self.storage[storage_key_u16_identity("SubtensorModule", "NetworksAdded", netuid)] = "0x01"
@@ -52,11 +53,15 @@ class FakeNode:
     def answer(self, method, params):
         self.reads.append((method, params))
         if method == "chain_getHeader":
-            return {"number": "0x10"}
+            return {"number": hex(self.head)}
+        if method == "chain_getBlockHash":
+            return f"block {params[0]}"
+        at = next((p for p in params if isinstance(p, str) and p.startswith("block ")), None)
+        storage = self.past.get(int(at[6:]), {}) if at else self.storage
         if method == "state_getKeysPaged":
-            prefix, count, after = params
-            return sorted(k for k in self.storage if k.startswith(prefix) and (after is None or k > after))[:count]
-        return [{"changes": [[k, self.storage.get(k)] for k in params[0]]}]
+            prefix, count, after = params[:3]
+            return sorted(k for k in storage if k.startswith(prefix) and (after is None or k > after))[:count]
+        return [{"changes": [[k, storage.get(k)] for k in params[0]]}]
 
 
 @pytest.fixture
@@ -222,3 +227,42 @@ def test_yields_are_worked_out_for_any_subnet(node, monkeypatch):
 
     monkeypatch.setattr(node.client, "_side_connection", side)
     assert run(node.client._fetch_yields("testnet")) == {120: {"netApy": 43.9, "rawApy": 43.9}}
+
+    # With a week of history, that week decides: 1% more Alpha per share over 7 days.
+    def shares(n):
+        return "0x" + (n.to_bytes(16, "little") + (0).to_bytes(8, "little", signed=True)).hex()
+
+    node.head = 60_000
+    stake, count = (storage_prefix(item) + hotkey + suffix for item in ("TotalHotkeyAlpha", "TotalHotkeySharesV2"))
+    node.storage[count] = shares(20_000 * 10**9)
+    node.past[node.head - 7 * 7200] = {stake: u64(5_000 * 10**9), count: shares(5_050 * 10**9)}
+    week = round((1.01 ** (365 / 7) - 1) * 100, 1)
+    assert run(node.client._fetch_yields("testnet")) == {120: {"netApy": week, "rawApy": week}}
+
+
+def test_a_side_connection_answers_many_calls_at_once_and_fails_cleanly():
+    import asyncio
+
+    import websockets
+
+    async def node(ws):
+        held = [json.loads(await ws.recv()) for _ in range(3)]
+        for request in reversed(held):  # Answers may come back in any order.
+            await ws.send(json.dumps({"id": request["id"], "result": request["params"][0] * 2}))
+        refused = json.loads(await ws.recv())
+        await ws.send(json.dumps({"id": refused["id"], "error": {"message": "no"}}))
+        await ws.recv()
+        await ws.close()  # Hangs up on the last question.
+
+    async def go():
+        async with websockets.serve(node, "127.0.0.1", 0) as server:
+            port = server.sockets[0].getsockname()[1]
+            async with SubtensorClient()._side_connection(f"ws://127.0.0.1:{port}") as call:
+                assert await asyncio.gather(*(call("double", [n]) for n in (1, 2, 3))) == [2, 4, 6]
+                with pytest.raises(RuntimeError, match="no"):
+                    await call("refused", [0])
+                for _ in range(2):
+                    with pytest.raises(RuntimeError, match="closed the connection"):
+                        await asyncio.wait_for(call("unanswered", [0]), 5)
+
+    run(go())

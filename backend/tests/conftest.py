@@ -39,7 +39,7 @@ class FakeChain(SubtensorClient):
     async def _fetch_live_pools_rpc(self, network, only=None):
         return [p for p in self.pools if only is None or p.netuid in only] if self.online else []
 
-    async def get_validators(self, network, netuid):
+    async def _all_validators(self, network, netuid):
         if self.validators is None:
             raise ChainUnavailable("offline")
         return self.validators.get(netuid, [])
