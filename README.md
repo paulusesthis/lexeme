@@ -2,19 +2,21 @@
 
 **Stake, unstake and rebalance on Bittensor subnets, and know the cost before you send anything.** Lexeme splits a large trade into slices that each stay under a slippage cap you set, watches prices for you, and signs on your own machine with your own coldkey.
 
-**[Live demo](https://uselexeme.vercel.app)** (nothing to install) | **[Demo video](https://www.youtube.com/watch?v=LNZxBYias_c)**
+**[Live demo](https://uselexeme.vercel.app)** (nothing to install) | **[Demo video](https://www.youtube.com/watch?v=LNZxBYias_c)** | [![Tests](https://github.com/paulusesthis/lexeme/actions/workflows/ci.yml/badge.svg)](https://github.com/paulusesthis/lexeme/actions/workflows/ci.yml)
 
 ![The TWAP Router showing what a stake costs, its slices and how it moves the pool price](docs/images/twap.png)
+
+[Run it](#run-it-on-your-machine) | [How it works](#how-it-works) | [What has been tested](#what-has-been-tested) | [Command line](#command-line) | [Python SDK](#python-sdk) | [REST API](#rest-api) | [Security](#security) | [Limits](#limits-and-what-is-next)
 
 ## The problem
 
 Every Bittensor subnet has its own pool of TAO and Alpha. A large stake or unstake moves that pool's price against you, and most pools are small. On 27 December 2026, staking 500 TAO on mainnet would have lost 12.6 TAO to slippage and the swap fee in SN1, and more than 25 TAO in 99 of the 139 open subnets.
 
-Tools for this exist, but in separate places. The chain itself has limit, take-profit and stop-loss orders, which wallets such as [TAO.com](https://www.tao.com) offer. Lexeme puts price targets, slicing, rebalancing and validator choice in one open-source tool that you run yourself and can script. You do not give a service your key or permission to trade for you.
+Tools for this exist, but in separate places. The chain itself can carry out signed limit, take-profit and stop-loss orders, which wallets such as [TAO.com](https://www.tao.com) offer. Lexeme puts price targets, slicing, rebalancing and validator choice in one open-source tool that you run yourself and can script. You do not give a service your key or permission to trade for you.
 
 ## What it does
 
-| | |
+| Part | What it does |
 | --- | --- |
 | **Pool Explorer** | Price, liquidity, net APY and the real cost of a trade for every subnet, read live from the chain. |
 | **TWAP Router** | Shows what the whole order costs, then sends it in slices under your slippage cap. It pauses if a slice would pass the cap. An optional price limit holds slices back while the price is too far from where it started. |
@@ -78,6 +80,98 @@ npm run dev
 5. Open the order in **Jobs**. Each slice links to its block on a public explorer.
 
 **Already have a `btcli` wallet?** Lexeme lists it and shows its balances, but cannot sign with its key file. To trade with it, import its mnemonic under a new name with `lexeme wallet create --name <new name> --mnemonic "<words>"`.
+
+## How it works
+
+![Orders from the web terminal, CLI and SDK go to a local job store. A daemon checks, signs and sends each slice to Bittensor](docs/images/architecture.svg)
+
+### Working out the cost
+
+Subnet pools follow `TAO × Alpha = k`, so the cost of a trade can be worked out from the pool's reserves and the chain's swap fee of about 0.05%. Lexeme uses the fewest slices that keep each one under your cap.
+
+### What slicing does, and does not do
+
+Slicing limits what any single transaction can lose, and lets you pause or stop partway. It does not make the order cheaper by itself, because [prices rarely come back quickly](#do-prices-recover-between-slices). So Lexeme quotes the cost of the whole order as if the price never recovers.
+
+### Price limit
+
+You can set how far the price may move from where it started, and for how long to keep trying. A slice that would push the price past the limit waits until other trades bring it back. When the time runs out, the rest is kept, or sent anyway if you choose that.
+
+If you keep the rest, the limit caps what you pay. It does not get you a better price, and most large orders will not fill completely.
+
+### Sending a slice
+
+Before every slice, the daemon reads the pool again and pauses the order if the slice would pass your cap. It then signs `add_stake_limit`, `remove_stake_limit` or `move_stake_limit` with a price limit, so the chain itself rejects a bad fill. A rejected slice is retried twice, then the order pauses.
+
+### Choosing a validator
+
+Lexeme compares what stakers really earned over the last 7 days, after each validator's take, among those holding at least 1% of the subnet's stake. An order stays with one validator from start to finish.
+
+The chain keeps each validator's total stake and total shares. Staking and unstaking leave the stake per share alone, and only payouts raise it, so its growth over a week is the exact return. Lexeme reads it once per day of that week, which also shows how many of those days a validator paid. If the history cannot be read, it uses the latest payout and says so.
+
+### Changing validator
+
+This uses the chain's `move_stake` call with the same subnet on both sides. No pool is involved, so there is no slippage or swap fee, only a network fee of about 0.0004 TAO. It moves everything you hold with one validator, and is refused while another order is trading on that subnet.
+
+### When something fails
+
+If the chain cannot be reached, orders and watchers wait and never trade on old prices. If Lexeme stops while a slice is being sent, that order pauses and asks you to check your stake first, so nothing is traded twice.
+
+## What has been tested
+
+The trades and measurements below were made on 26 and 27 December 2026. Real trades were made on **testnet only**. Mainnet was only read.
+
+### Real orders on testnet
+
+13 orders of 0.17 to 0.81 TAO, 20 transactions, all signed and sent by Lexeme:
+
+| Tested | What happened |
+| --- | --- |
+| **Stake and unstake in slices** | Every slice that was sent was filled, each in its own transaction. |
+| **Price limit, keep the rest** | Slices stopped at the limit, for a stake and for an unstake. When the time ran out, the rest was not traded. |
+| **Price limit, send the rest** | The remaining slices were sent when the time ran out. |
+| **Abort while waiting** | The order stopped and nothing more was sent. |
+| **Stop-loss, take-profit and limit stake** | Each one traded once its target was met. Targets were set close to the market price so they would trigger. A stop-loss and a limit stake with targets 10% away kept waiting. |
+| **Rebalance** | Moved stake from one subnet to another, then back. |
+| **Change validator** | Moved all the stake on a subnet to another validator, then back. |
+
+We also sent the chain a trade that had to break its own price limit, without Lexeme's check in the way. The chain refused it and nothing was traded.
+
+### Checked against the chain
+
+| Figure | Compared with | Result |
+| --- | --- | --- |
+| **Cost of a trade** | The chain's own swap simulation, on 10 mainnet pools | Within 0.01 percentage points |
+| **Validator returns** | The dividends the chain recorded for one payout, for 36 validators in 6 subnets on mainnet and testnet | Match to about 4 digits |
+
+### Do prices recover between slices?
+
+We recorded 1,100 mainnet blocks (3.7 hours) and followed the 267 trades that moved a pool's price by 0.3% or more.
+
+| Time after the trade | Trades where the price had come at least 90% of the way back |
+| --- | --- |
+| 1 minute | 2% |
+| 2 minutes | 6% |
+| 1 hour | 25% |
+
+This is why Lexeme makes no claim that slicing saves money. It was a single quiet afternoon with no move above 5%, so it says little about very large trades.
+
+We also replayed orders that cost 3% on their own over six hours of mainnet prices, with a 3% price limit. After three hours they were 48% filled on average, and 3% of them had finished.
+
+### Automated tests
+
+148 backend tests run against a simulated chain, so they need no wallet or network. GitHub runs them on every push, along with the type check and build of the web terminal. They cover:
+
+- **Orders:** slicing, slippage caps, price limits, rebalancing, and pause, resume and abort.
+- **Failures:** a lost connection, a restart in the middle of a slice, and two orders on the same subnet.
+- **Validators:** seven-day returns, missing history, validators that stop paying, and changing validator.
+- **Safety:** key encryption, the mainnet lock, API tokens, and separate sandboxes for demo visitors.
+
+[Development](#development) shows how to run them.
+
+### Not tested yet
+
+Live trades on mainnet, and very large orders.
 
 ## Command line
 
@@ -150,24 +244,6 @@ curl -H "Authorization: Bearer $(cat backend/data/api-token)" \
 
 Every route and its fields are described at `/openapi.json`, using the same token.
 
-## How it works
-
-![Orders from the web terminal, CLI and SDK go to a local job store. A daemon checks, signs and sends each slice to Bittensor](docs/images/architecture.svg)
-
-**Sizing.** Subnet pools follow `TAO × Alpha = k`, so the cost of a trade can be worked out from the pool's reserves and the chain's swap fee of about 0.05%. On 27 December 2026 this matched the chain's own simulation to within 0.01 percentage points on ten pools. Lexeme uses the fewest slices that keep each one under your cap.
-
-**What slicing does.** It limits what any single transaction can lose, and lets you pause or stop partway. It does not make the order cheaper by itself. We recorded 1,100 mainnet blocks (3.7 hours) on 26 December 2026 and followed 267 trades that moved a pool's price by 0.3% or more. Two minutes later, the price had come at least 90% of the way back after only 6% of them. So Lexeme quotes the cost of the whole order as if the price never recovers.
-
-**Price limit.** You can set how far the price may move from where it started, and for how long to keep trying. A slice that would push the price past the limit waits until other trades bring it back. When the time runs out, the rest is kept, or sent anyway if you choose that. If you keep the rest, the limit caps what you pay. It does not get you a better price, and most large orders will not fill completely. We replayed orders that cost 3% on their own over six hours of that day's mainnet prices, with a 3% limit. After three hours they were 48% filled on average, and 3% of them had finished.
-
-**Sending.** Before every slice, the daemon reads the pool again and pauses the order if the slice would pass your cap. It then signs `add_stake_limit`, `remove_stake_limit` or `move_stake_limit` with a price limit, so the chain itself rejects a bad fill. A rejected slice is retried twice, then the order pauses.
-
-**Choosing a validator.** Lexeme compares what stakers really earned over the last 7 days, after each validator's take, among those holding at least 1% of the subnet's stake. The chain keeps each validator's total stake and total shares. Staking and unstaking leave the stake per share alone, and only payouts raise it, so its growth over a week is the exact return. Lexeme reads it once per day of that week, which also shows how many of those days a validator paid. If the history cannot be read, it uses the latest payout and says so. An order stays with one validator from start to finish.
-
-**Changing validator.** This uses the chain's `move_stake` call with the same subnet on both sides. No pool is involved, so there is no slippage or swap fee, only a network fee of about 0.0004 TAO. It moves everything you hold with one validator, and is refused while another order is trading on that subnet.
-
-**When something fails.** If the chain cannot be reached, orders and watchers wait and never trade on old prices. If Lexeme stops while a slice is being sent, that order pauses and asks you to check your stake first, so nothing is traded twice.
-
 ## Security
 
 - **Your key stays with you.** It is encrypted with your passphrase (Argon2id and XSalsa20-Poly1305) in `~/.bittensor/wallets/` and only decrypted in memory. After a restart, live orders wait for you to unlock the wallet.
@@ -193,11 +269,15 @@ To host the web terminal separately from the API, build it with `VITE_API_URL` s
 
 ## Limits and what is next
 
-- **Costs are estimates.** Other people's trades can make an order cost more or less while it runs, and each slice pays its own network fee of about 0.001 TAO. The costs shown include slippage and the chain's swap fee, but not that network fee. The cap applies to each slice, not to the whole order. A price limit covers the whole order, unless you choose to send the rest anyway.
-- **Your machine has to stay on.** Orders and watchers only run while Lexeme does. Unlike the chain's own limit orders, a stop-loss here cannot fire while your machine is off.
+- **Costs are estimates.** Other people's trades can make an order cost more or less while it runs. The costs shown include slippage and the chain's swap fee, but not the network fee of about 0.001 TAO per slice.
+- **The cap applies to each slice**, not to the whole order. A price limit covers the whole order, unless you choose to send the rest anyway.
+- **Your machine has to stay on.** Orders and watchers only run while Lexeme does, so a stop-loss cannot trigger while your machine is off.
 - **APY looks back, not ahead.** It is the last 7 days as a yearly rate, in Alpha. It does not include changes in the Alpha price, and the next week can differ.
-- **No alerts yet.** Next: webhook and Telegram messages when an order fills, pauses or triggers.
-- **No mainnet trading in the web terminal yet.** Real trades have only been made on testnet so far. Next: a clear confirmation step and hardware wallet support.
+- **No mainnet trading in the web terminal yet.** It needs a clear confirmation step and hardware wallet support first.
+
+**Next: a stop-loss that works while your machine is off.** Bittensor can carry out an order you signed earlier, but it does not watch the price, so somebody has to submit the order at the right moment. We tried this on testnet with a second account that never had the wallet's key. It could submit the signed stop-loss exactly once. The chain refused the same order when it was sent too early, changed, cancelled or repeated. This is not in Lexeme yet.
+
+**After that:** webhook and Telegram messages when an order fills, pauses or triggers.
 
 ## Development
 
