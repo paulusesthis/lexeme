@@ -59,7 +59,18 @@ export const currentBlock = 4812940
 export const blockSeconds = 12
 
 /** Order Builder starting values; subnet, amount and slippage come from exampleTrade. */
-export const twapDefaults = { intervalBlocks: 10, autoPause: true, validator: null }
+export const twapDefaults = {
+  intervalBlocks: 10,
+  autoPause: true,
+  validator: null,
+  priceLimit: false,
+  priceLimitPct: 3,
+  expireBlocks: 7200,
+  onExpiry: 'stop' as const,
+}
+
+/** Choices for how long a price limit keeps trying, in blocks: 1 h, 6 h, 24 h, 3 days, 7 days. */
+export const twapTimeLimits = [300, 1800, 7200, 21600, 50400]
 
 /** Choices for the wait between slices, in blocks. */
 export const twapIntervals = [5, 10, 25, 50, 100]
@@ -146,8 +157,12 @@ export type Watcher = {
 
 // ------------------------------------------------------------ Jobs & Logs
 
-export type JobType = 'TWAP' | 'Limit' | 'Rebalance'
-export type JobStatus = 'running' | 'paused' | 'completed' | 'dry-run' | 'aborted'
+/** `Validator` moves stake to another validator on the same subnet. */
+export type JobType = 'TWAP' | 'Limit' | 'Rebalance' | 'Validator'
+/** `expired` is an order whose time ran out before the price let every slice through. */
+export type JobStatus = 'running' | 'paused' | 'completed' | 'dry-run' | 'aborted' | 'expired'
+/** What happens to the slices still waiting when an order's time runs out. */
+export type OnExpiry = 'stop' | 'send'
 
 /** One executed slice. */
 export type JobSlice = {
@@ -178,9 +193,15 @@ export type Job = {
   intervalBlocks: number
   maxSlippagePct: number
   createdAt?: string
-  /** Who the stake goes to, on a stake order. */
+  /** Who the stake goes to, on a stake order or a change of validator. */
   validatorHotkey?: string
   validatorName?: string
+  /** Pool price no slice may push past, in TAO, until `expiresAtBlock`. */
+  priceLimit?: number | null
+  expiresAtBlock?: number | null
+  onExpiry?: OnExpiry
+  /** The next slice is held back by the price limit. */
+  waitingForPrice?: boolean
   /** Why the job was paused, when the router did it. */
   pauseReason?: string
   /** Executed slices, oldest first. */

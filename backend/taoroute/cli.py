@@ -13,9 +13,17 @@ from rich.markup import escape
 from rich.table import Table
 
 from . import keystore
+from .config import BLOCK_SECONDS
 from .engine import ExecutionEngine
 from .errors import LexemeError, WalletError
-from .models import RebalanceExecuteRequest, TargetWeight, TwapRequest, WatcherCreate
+from .models import (
+    Job,
+    RebalanceExecuteRequest,
+    TargetWeight,
+    TwapRequest,
+    ValidatorChangeRequest,
+    WatcherCreate,
+)
 from .storage import Storage
 from .subtensor_client import SubtensorClient
 
@@ -85,7 +93,7 @@ def pools(
     table.add_column("Alpha Price", justify="right")
     table.add_column("TAO Liquidity", justify="right")
     table.add_column("Net APY", justify="right")
-    table.add_column(f"Slippage ({size:g} TAO)", justify="right")
+    table.add_column(f"Cost ({size:g} TAO)", justify="right")
     table.add_column("TAO Lost", justify="right")
     table.add_column("Slices", justify="right")
 
@@ -138,6 +146,26 @@ def validators(
     console.print(table)
 
 
+@app.command("change-validator")
+def change_validator(
+    netuid: int = typer.Option(..., "--netuid"),
+    to: Optional[str] = typer.Option(None, "--to", help="Hotkey to move to. The recommended validator if left out"),
+    origin: Optional[str] = typer.Option(None, "--from", help="Hotkey to move from, if your stake is with several"),
+    network: str = typer.Option("testnet", "--network"),
+    dry_run: bool = typer.Option(True, "--dry-run/--live"),
+):
+    """Move your stake on a subnet to another validator without unstaking it."""
+    _, _, engine = _make_engine()
+    job = _run(
+        engine.submit_validator_change(
+            ValidatorChangeRequest(network=network, netuid=netuid, toHotkey=to, fromHotkey=origin, dryRun=dry_run)  # type: ignore[arg-type]
+        )
+    )
+    console.print(f"[bold green]Created Job {job.label}[/bold green] ({job.amountTao} TAO on SN{netuid}, status={job.status})")
+    console.print(f"  Moving to {escape(job.validatorName) or 'an unnamed validator'} ({job.validatorHotkey})")
+    console.print("  Nothing is sold, so there is no slippage. The network fee is about 0.0004 TAO.")
+
+
 @app.command()
 def quote(
     netuid: int = typer.Option(1, "--netuid"),
@@ -155,10 +183,24 @@ def quote(
     q = _run(run())
     console.print(f"[bold]SN{q.netuid} Quote ({q.amountTao} TAO on {network})[/bold]")
     console.print(f"  Pool Depth:      {q.liquidityTao:,.2f} TAO  (Alpha Spot: {q.alphaPrice:.6f} TAO)")
-    console.print(f"  Whole Order:     [bold]-{q.costPct:.2f}%[/bold], {q.costTao:.2f} TAO lost to slippage if nobody else trades")
-    console.print(f"  Each Slice:      -{q.slicePct:.2f}% ({q.slices} x {q.sliceTao:.2f} TAO)")
+    console.print(f"  Whole Order:     [bold]-{q.costPct:.2f}%[/bold], {q.costTao:.2f} TAO lost to slippage and the swap fee if nobody else trades")
+    console.print(f"  Each Slice:      -{q.slicePct:.2f}% slippage ({q.slices} x {q.sliceTao:.2f} TAO)")
     if q.breakEvenDays is not None and q.effectiveNetApy is not None:
         console.print(f"  Break-Even:      {q.breakEvenDays:.1f} days  (Effective Net APY: {q.effectiveNetApy:.1f}%)")
+
+
+def _blocks(hours: float) -> int:
+    return max(1, round(hours * 3600 / BLOCK_SECONDS))
+
+
+def _print_limit(job: Job) -> None:
+    if job.priceLimit is None:
+        return
+    side = "below" if job.action == "Unstake" else "above"
+    after = "are sent anyway" if job.onExpiry == "send" else "are not sent"
+    console.print(f"  Slices that would push the price {side} {job.priceLimit:.6g} TAO wait. When the time runs out, they {after}.")
+    if job.dryRun:
+        console.print(f"  {len(job.log)} of {job.totalSlices} slices fit your limit now.")
 
 
 @twap_app.command("stake")
@@ -170,6 +212,9 @@ def twap_stake(
     interval: int = typer.Option(10, "--interval", help="Blocks between slices"),
     network: str = typer.Option("testnet", "--network"),
     validator: Optional[str] = typer.Option(None, "--validator", help="Validator hotkey. See: lexeme validators"),
+    price_limit: Optional[float] = typer.Option(None, "--price-limit", help="Send a slice only while the price stays within this % of where it started"),
+    expires: float = typer.Option(24.0, "--expires", help="With a price limit, hours to keep trying"),
+    send_rest: bool = typer.Option(False, "--send-rest", help="When that time runs out, send the rest at any price instead of stopping"),
     dry_run: bool = typer.Option(True, "--dry-run/--live"),
 ):
     """Submit a slippage-capped TWAP stake order."""
@@ -184,12 +229,16 @@ def twap_stake(
         intervalBlocks=interval,
         dryRun=dry_run,
         hotkeySs58=validator,
+        priceLimitPct=price_limit,
+        expireBlocks=_blocks(expires),
+        onExpiry="send" if send_rest else "stop",
     )
     job = _run(engine.submit_twap(req))
     console.print(
         f"[bold green]Created TWAP Job {job.label}[/bold green] "
         f"({job.action} {job.amountTao} TAO on SN{netuid}, {job.totalSlices} slices, status={job.status})"
     )
+    _print_limit(job)
     if job.validatorHotkey:
         console.print(f"  Staking with {escape(job.validatorName) or 'an unnamed validator'} ({job.validatorHotkey})")
     else:
@@ -204,6 +253,9 @@ def twap_unstake(
     max_slippage: float = typer.Option(0.5, "--max-slippage"),
     interval: int = typer.Option(10, "--interval"),
     network: str = typer.Option("testnet", "--network"),
+    price_limit: Optional[float] = typer.Option(None, "--price-limit", help="Send a slice only while the price stays within this % of where it started"),
+    expires: float = typer.Option(24.0, "--expires", help="With a price limit, hours to keep trying"),
+    send_rest: bool = typer.Option(False, "--send-rest", help="When that time runs out, send the rest at any price instead of stopping"),
     dry_run: bool = typer.Option(True, "--dry-run/--live"),
 ):
     """Submit a slippage-capped TWAP unstake order."""
@@ -217,12 +269,16 @@ def twap_unstake(
         maxSlippagePct=max_slippage,
         intervalBlocks=interval,
         dryRun=dry_run,
+        priceLimitPct=price_limit,
+        expireBlocks=_blocks(expires),
+        onExpiry="send" if send_rest else "stop",
     )
     job = _run(engine.submit_twap(req))
     console.print(
         f"[bold green]Created TWAP Job {job.label}[/bold green] "
         f"({job.action} {job.amountTao} TAO on SN{netuid}, {job.totalSlices} slices, status={job.status})"
     )
+    _print_limit(job)
 
 
 @app.command()
@@ -303,7 +359,7 @@ def jobs():
             ", ".join(f"SN{n}" for n in j.netuids),
             j.network,
             f"{len(j.log)}/{j.totalSlices}",
-            j.status,
+            "waiting for price" if j.waitingForPrice else j.status,
         )
     console.print(table)
 

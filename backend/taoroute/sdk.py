@@ -4,19 +4,22 @@ import asyncio
 import weakref
 from typing import Optional
 
-from .config import NetworkId
+from .config import BLOCK_SECONDS, NetworkId
 from .engine import ExecutionEngine
 from .models import (
     Job,
+    OnExpiry,
     RebalanceExecuteRequest,
     RebalancePlan,
     RebalancePlanRequest,
+    StakeHolding,
     SubnetPool,
     TargetWeight,
     TradeDirection,
     TradeQuote,
     TwapRequest,
     Validator,
+    ValidatorChangeRequest,
     Watcher,
     WatcherCreate,
     WatcherKind,
@@ -81,6 +84,26 @@ class Router:
         """Validators paying stakers on a subnet. The first is the one Lexeme recommends."""
         return self._run(self.client.get_validators(self.network, netuid))
 
+    def holdings(self, netuid: int) -> list[StakeHolding]:
+        """Who your stake on a subnet is with, largest first."""
+        return self._run(self.client.get_holdings(self.network, netuid))
+
+    def change_validator(
+        self, netuid: int, to: Optional[str] = None, origin: Optional[str] = None, dry_run: Optional[bool] = None
+    ) -> Job:
+        """
+        Move your stake on a subnet to another validator without unstaking it. `to` is a hotkey, or the
+        recommended validator if left out. `origin` is only needed when the stake is with several.
+        """
+        req = ValidatorChangeRequest(
+            network=self.network,
+            netuid=netuid,
+            toHotkey=to,
+            fromHotkey=origin,
+            dryRun=self.dry_run if dry_run is None else dry_run,
+        )
+        return self._run(self.engine.submit_validator_change(req))
+
     def quote(self, netuid: int, amount: float, max_slippage: float = 0.5, slices: Optional[int] = None) -> TradeQuote:
         return self._run(self.engine.get_quote(self.network, netuid, amount, max_slippage, slices))
 
@@ -95,8 +118,15 @@ class Router:
         auto_pause: bool = True,
         dry_run: Optional[bool] = None,
         validator: Optional[str] = None,
+        price_limit: Optional[float] = None,
+        expire_hours: float = 24.0,
+        on_expiry: OnExpiry = "stop",
     ) -> Job:
-        """`validator` is a hotkey from validators(). Without one, stake goes to the recommended validator."""
+        """
+        `validator` is a hotkey from validators(). Without one, stake goes to the recommended validator.
+        `price_limit` holds back any slice that would push the price more than that percent from where it
+        started. After `expire_hours` the rest is dropped, or sent anyway with on_expiry="send".
+        """
         req = TwapRequest(
             network=self.network,
             direction=direction,
@@ -107,6 +137,9 @@ class Router:
             intervalBlocks=interval_blocks,
             autoPause=auto_pause,
             hotkeySs58=validator,
+            priceLimitPct=price_limit,
+            expireBlocks=max(1, round(expire_hours * 3600 / BLOCK_SECONDS)),
+            onExpiry=on_expiry,
             dryRun=self.dry_run if dry_run is None else dry_run,
         )
         return self._run(self.engine.submit_twap(req))

@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useEffect, useState } from 'react'
 
 import { AppShell } from '../../components/layout/AppShell'
 import { Button } from '../../components/ui/Button'
@@ -7,17 +7,45 @@ import { EmptyState, Section } from '../../components/ui/Section'
 import { SubnetName } from '../../components/ui/SubnetName'
 import { Table, Td, Th, Tr } from '../../components/ui/Table'
 import { useTaoRoute } from '../../context/TaoRouteContext'
+import { api, type WalletResponse } from '../../lib/api'
 import { cn } from '../../lib/cn'
 import { changeTone, formatChange, formatNumber, formatPct, formatPrice, formatTao, subnetLabel } from '../../lib/format'
 import type { AppScreenProps } from '../../types/routes'
+
+import { ChangeValidatorDialog } from './components/ChangeValidatorDialog'
 
 /** Shades for the largest positions, strongest first. The rest share the last one. */
 const SHADES = ['bg-accent', 'bg-accent/75', 'bg-accent/55', 'bg-accent/40', 'bg-accent/25']
 const shade = (index: number) => SHADES[Math.min(index, SHADES.length - 1)]
 
+type HeldApy = Record<number, number | null>
+/** Kept between visits, so coming back to this page does not blank the figures. */
+const savedApy = new Map<string, HeldApy>()
+
+/** What this wallet's own validators pay on each subnet. Null until read. Read again whenever the balances are. */
+function useHeldApy(wallet: WalletResponse) {
+  const key = `${wallet.network}:${wallet.mode}:${wallet.fullAddress}`
+  const [, setReads] = useState(0)
+
+  useEffect(() => {
+    if (!wallet.balancesKnown) return
+    api.getHeldApy(wallet.network).then(
+      (apy) => {
+        savedApy.set(key, apy)
+        setReads((n) => n + 1)
+      },
+      () => undefined // Keep the last figures. The next refresh tries again.
+    )
+  }, [key, wallet])
+
+  return savedApy.get(key) ?? null
+}
+
 /** Route: /app/portfolio */
 export default function Portfolio({ network = 'testnet', onNetworkChange, onNavigate }: AppScreenProps) {
   const { loading, wallet, getSubnet } = useTaoRoute()
+  const heldApy = useHeldApy(wallet)
+  const [changing, setChanging] = useState<number | null>(null)
 
   const held = Object.entries(wallet.stakedByNetuid)
     .map(([netuid, amountTao]) => ({ netuid: Number(netuid), amountTao: Number(amountTao) }))
@@ -28,12 +56,13 @@ export default function Portfolio({ network = 'testnet', onNetworkChange, onNavi
     ...position,
     subnet: getSubnet(position.netuid),
     share: position.amountTao / stakedTao,
+    netApy: heldApy?.[position.netuid] ?? null,
   }))
   const totalTao = wallet.freeTao + wallet.stakedTao + wallet.otherStakedTao
 
   // One unknown yield makes the average unknown; leaving it out would overstate the rest.
   const netApy = positions.reduce<number | null>(
-    (sum, { subnet, share }) => (sum === null || subnet.netApy === null ? null : sum + subnet.netApy * share),
+    (sum, position) => (sum === null || position.netApy === null ? null : sum + position.netApy * position.share),
     0
   )
 
@@ -136,12 +165,22 @@ export default function Portfolio({ network = 'testnet', onNetworkChange, onNavi
                     </tr>
                   </thead>
                   <tbody>
-                    {positions.map(({ netuid, amountTao, subnet, share }, i) => (
+                    {positions.map(({ netuid, amountTao, subnet, share, netApy }, i) => (
                       <Tr key={netuid}>
                         <Td className="h-16 text-[15px] max-lg:w-full max-lg:max-w-0">
                           <span className="flex min-w-0 items-center gap-3">
                             <Swatch className={shade(i)} />
-                            <SubnetName logo netuid={netuid} className="min-w-0" />
+                            <span className="flex min-w-0 flex-col items-start gap-1 max-xl:py-3">
+                              <SubnetName logo netuid={netuid} className="min-w-0 max-w-full" />
+                              <button
+                                type="button"
+                                aria-label={`Change validator on ${subnetLabel(subnet)}`}
+                                onClick={() => setChanging(netuid)}
+                                className="relative text-[13px] text-muted transition-[color] duration-150 ease-out after:absolute after:-inset-x-2 after:-inset-y-1.5 hover:text-ink xl:hidden"
+                              >
+                                Change validator
+                              </button>
+                            </span>
                           </span>
                         </Td>
                         <Td numeric>
@@ -161,10 +200,19 @@ export default function Portfolio({ network = 'testnet', onNetworkChange, onNavi
                           {formatChange(subnet.change24h)}
                         </Td>
                         <Td numeric className="max-sm:hidden">
-                          {formatPct(subnet.netApy)}
+                          {formatPct(netApy)}
                         </Td>
                         <Td className="w-px text-right sm:pl-6">
                           <span className="inline-flex gap-1">
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="max-xl:hidden"
+                              aria-label={`Change validator on ${subnetLabel(subnet)}`}
+                              onClick={() => setChanging(netuid)}
+                            >
+                              Change validator
+                            </Button>
                             <Button
                               size="sm"
                               variant="ghost"
@@ -208,6 +256,14 @@ export default function Portfolio({ network = 'testnet', onNetworkChange, onNavi
           </Section>
         </>
       )}
+      <ChangeValidatorDialog
+        netuid={changing}
+        onClose={() => setChanging(null)}
+        onViewJobs={() => {
+          setChanging(null)
+          onNavigate?.('/app/jobs')
+        }}
+      />
     </AppShell>
   )
 }

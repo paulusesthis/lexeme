@@ -5,6 +5,7 @@ import {
   type Job,
   type JobStatus,
   type NetworkId,
+  type OnExpiry,
   type Subnet,
   type TargetWeight,
   type Watcher,
@@ -118,7 +119,12 @@ type TaoRouteContextValue = {
     autoPause: boolean
     dryRun: boolean
     hotkeySs58?: string
+    priceLimitPct?: number
+    expireBlocks?: number
+    onExpiry?: OnExpiry
   }) => Promise<Job | null>
+  /** Rejects with the reason, so the dialog can show it. */
+  changeValidator: (params: { netuid: number; fromHotkey: string; toHotkey: string; dryRun: boolean }) => Promise<void>
   updateJobStatus: (id: string, status: JobStatus) => Promise<void>
   createWatcher: (params: {
     kind: WatcherKind
@@ -344,6 +350,12 @@ export function TaoRouteProvider({
     }
   }
 
+  const changeValidator: TaoRouteContextValue['changeValidator'] = async (params) => {
+    const created = await api.changeValidator({ network, ...params })
+    setJobs((prev) => [created, ...prev.filter((j) => j.id !== created.id)])
+    void refreshAll()
+  }
+
   const updateJobStatus: TaoRouteContextValue['updateJobStatus'] = async (id, status) => {
     setJobs((prev) => prev.map((j) => (j.id === id ? { ...j, status, pauseReason: undefined } : j)))
     try {
@@ -471,6 +483,7 @@ export function TaoRouteProvider({
         resetSandbox,
         topupSandbox,
         submitTwap,
+        changeValidator,
         updateJobStatus,
         createWatcher,
         toggleWatcher,

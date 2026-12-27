@@ -4,7 +4,7 @@ import { AlertTriangle, ArrowUpRight } from 'lucide-react'
 import { Button } from '../../../components/ui/Button'
 import { Table, Td, Th, Tr } from '../../../components/ui/Table'
 import { useTaoRoute } from '../../../context/TaoRouteContext'
-import { formatBlock, formatPrice, formatTao } from '../../../lib/format'
+import { blocksToMinutes, formatBlock, formatMinutes, formatPrice, formatTao } from '../../../lib/format'
 import { blockSeconds, type Job, type JobSlice } from '../../../data/mockData'
 
 import { CopyHash } from './CopyHash'
@@ -29,12 +29,18 @@ export function SliceLog({ job }: { job: Job }) {
     >
       <p className="mb-3 text-[13px] leading-relaxed text-muted">
         {!isPausedWithReason && `${statusLine(job, currentBlock)} `}
-        Slippage cap {job.maxSlippagePct}%, {job.intervalBlocks} {job.intervalBlocks === 1 ? 'block' : 'blocks'} between
-        slices.
+        {job.type === 'Validator' ? (
+          'It moves without being unstaked, so there is no slippage.'
+        ) : (
+          <>
+            Slippage cap {job.maxSlippagePct}%, {job.intervalBlocks} {job.intervalBlocks === 1 ? 'block' : 'blocks'}{' '}
+            between slices.{limitLine(job, currentBlock)}
+          </>
+        )}
         {job.validatorHotkey && (
           <>
             {' '}
-            Staked with <span className="text-ink">{job.validatorName || 'an unnamed validator'}</span>{' '}
+            {job.type === 'Validator' ? 'New validator:' : 'Staked with'} <span className="text-ink">{job.validatorName || 'an unnamed validator'}</span>{' '}
             <span title={job.validatorHotkey}>
               ({job.validatorHotkey.slice(0, 6)}…{job.validatorHotkey.slice(-4)})
             </span>
@@ -51,7 +57,7 @@ export function SliceLog({ job }: { job: Job }) {
       )}
 
       {allSlices.length === 0 ? (
-        <p className="text-[13px] text-muted">No slices have been sent yet.</p>
+        <p className="text-[13px] text-muted">{job.type === 'Validator' ? 'Nothing' : 'No slices'} sent yet.</p>
       ) : (
         <div className="border-t border-line">
           <div className="hidden max-h-[340px] overflow-y-auto md:block">
@@ -199,12 +205,30 @@ function formatPauseReason(reason: string): string {
   return reason
 }
 
+/** " Price limit 0.02060 TAO for another 23 h, then it stops." Empty without a limit. */
+function limitLine(job: Job, headBlock: number) {
+  if (!job.priceLimit) return ''
+  const limit = ` Price limit ${formatPrice(job.priceLimit)} TAO`
+  if (!job.expiresAtBlock || (job.status !== 'running' && job.status !== 'paused')) return `${limit}.`
+  const left = job.expiresAtBlock - headBlock
+  const send = job.onExpiry === 'send'
+  if (left <= 0) return send ? `${limit} no longer applies, because its time ran out.` : `${limit}. Its time ran out.`
+  return `${limit} for another ${formatMinutes(blocksToMinutes(left))}, then ${send ? 'the rest is sent anyway' : 'it stops'}.`
+}
+
 /** What happens next, or how it ended. */
 function statusLine(job: Job, headBlock: number) {
   const done = job.log.length
   const last = job.log[done - 1]?.block ?? headBlock
+  if (job.type === 'Validator') {
+    if (job.status === 'running') return 'The move goes out with the next block.'
+    if (job.status === 'completed') return `Moved in block ${formatBlock(last)}.`
+    if (job.status === 'aborted') return 'Aborted before it was sent. Your stake has not moved.'
+    if (job.status === 'dry-run') return 'Simulated. Nothing was signed or submitted.'
+  }
   switch (job.status) {
     case 'running': {
+      if (job.waitingForPrice) return `Slice ${done + 1} is waiting, because it would push the price past your limit.`
       const next = last + job.intervalBlocks
       const remainingBlocks = next - headBlock
       if (done === 0 || remainingBlocks <= 0) return `Slice ${done + 1} is due now.`
@@ -216,7 +240,12 @@ function statusLine(job: Job, headBlock: number) {
         : `Paused after slice ${done}. Nothing is sent until you resume.`
     case 'aborted':
       return `Aborted after slice ${done}. The other ${job.totalSlices - done} were never sent.`
+    case 'expired':
+      return `Time ran out with ${done} of ${job.totalSlices} slices filled. The rest was not sent.`
     case 'dry-run':
+      if (done < job.totalSlices) {
+        return `Simulated against live pools. ${done} of ${job.totalSlices} slices fit the price limit, and the rest would wait.`
+      }
       return 'Simulated against live pools. Nothing was signed or submitted.'
     default:
       return `All ${done} slices filled by block ${formatBlock(last)}.`

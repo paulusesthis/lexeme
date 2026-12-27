@@ -8,19 +8,19 @@
 
 ## The problem
 
-Every Bittensor subnet has its own pool of TAO and Alpha. A large stake or unstake moves that pool's price against you, and most pools are small. On 26 December 2026, staking 500 TAO on mainnet would have lost 12.3 TAO to slippage in SN1, and more than 25 TAO in 99 of the 139 open subnets.
+Every Bittensor subnet has its own pool of TAO and Alpha. A large stake or unstake moves that pool's price against you, and most pools are small. On 27 December 2026, staking 500 TAO on mainnet would have lost 12.6 TAO to slippage and the swap fee in SN1, and more than 25 TAO in 99 of the 139 open subnets.
 
-Bittensor also has no take-profit or stop-loss orders and no way to rebalance several subnets together. Hosted bots offer some of this, but they need your keys. Lexeme runs locally, so they stay with you.
+Tools for this exist, but in separate places. The chain itself has limit, take-profit and stop-loss orders, which wallets such as [TAO.com](https://www.tao.com) offer. Lexeme puts price targets, slicing, rebalancing and validator choice in one open-source tool that you run yourself and can script. You do not give a service your key or permission to trade for you.
 
 ## What it does
 
 | | |
 | --- | --- |
 | **Pool Explorer** | Price, liquidity, net APY and the real cost of a trade for every subnet, read live from the chain. |
-| **TWAP Router** | Shows what the whole order costs, then sends it in slices under your slippage cap. It pauses if a slice would pass the cap. |
+| **TWAP Router** | Shows what the whole order costs, then sends it in slices under your slippage cap. It pauses if a slice would pass the cap. An optional price limit holds slices back while the price is too far from where it started. |
 | **Limit Orders** | Watches the price, then stakes, takes profit or stops a loss when it reaches your target. |
 | **Rebalancer** | Works out and sends the trades that bring your subnets to the weights you choose. |
-| **Validator choice** | Recommends the validator that pays stakers best after its take, and lets you choose another. |
+| **Validator choice** | Recommends the validator that pays stakers best after its take, and lets you choose another. **Change validator** in Portfolio moves stake you already have, without unstaking it. |
 | **Portfolio and Jobs** | Your positions and what they earn, and every slice sent, with pause, resume and abort. |
 
 You can use it from the web terminal, the [command line](#command-line), [Python](#python-sdk) or a [REST API](#rest-api). They share the same wallet and jobs, so an order placed in one appears in the others.
@@ -104,8 +104,10 @@ lexeme wallet use main        # or: sandbox
 # Trade
 lexeme twap stake --netuid 27 --amount 10 --max-slippage 0.5 --live
 lexeme twap unstake --netuid 27 --amount 5 --live
+lexeme twap stake --netuid 27 --amount 50 --price-limit 3 --expires 24 --live    # Wait while the price is over 3% up
 lexeme limit --kind take-profit --netuid 27 --target 0.0004 --amount 5 --live
 lexeme rebalance --targets "27:60,64:40" --live    # Splits what you already have staked
+lexeme change-validator --netuid 27 --live    # To the recommended validator, without unstaking
 lexeme jobs
 ```
 
@@ -124,6 +126,10 @@ print(f"Costs {quote.costTao:.2f} TAO ({quote.costPct:.2f}%), sent in {quote.sli
 best = router.validators(netuid=27)[0]  # The recommended one comes first
 job = router.twap(netuid=27, amount=10, direction="stake", validator=best.hotkey)
 print(job.label, job.status, job.totalSlices)
+
+router.twap(netuid=27, amount=50, price_limit=3, expire_hours=24)  # Wait while the price is over 3% up
+
+router.change_validator(netuid=27)  # Move your stake to the recommended one, without unstaking
 
 router.limit(netuid=27, kind="stop-loss", target_price=0.0001, amount=5)
 
@@ -148,13 +154,17 @@ Every route and its fields are described at `/openapi.json`, using the same toke
 
 ![Orders from the web terminal, CLI and SDK go to a local job store. A daemon checks, signs and sends each slice to Bittensor](docs/images/architecture.svg)
 
-**Sizing.** Subnet pools follow `TAO × Alpha = k`, so the cost of a trade can be worked out from the pool's reserves. Lexeme uses the fewest slices that keep each one under your cap.
+**Sizing.** Subnet pools follow `TAO × Alpha = k`, so the cost of a trade can be worked out from the pool's reserves and the chain's swap fee of about 0.05%. On 27 December 2026 this matched the chain's own simulation to within 0.01 percentage points on ten pools. Lexeme uses the fewest slices that keep each one under your cap.
 
 **What slicing does.** It limits what any single transaction can lose, and lets you pause or stop partway. It does not make the order cheaper by itself. We recorded 1,100 mainnet blocks (3.7 hours) on 26 December 2026 and followed 267 trades that moved a pool's price by 0.3% or more. Two minutes later, the price had come at least 90% of the way back after only 6% of them. So Lexeme quotes the cost of the whole order as if the price never recovers.
+
+**Price limit.** You can set how far the price may move from where it started, and for how long to keep trying. A slice that would push the price past the limit waits until other trades bring it back. When the time runs out, the rest is kept, or sent anyway if you choose that. If you keep the rest, the limit caps what you pay. It does not get you a better price, and most large orders will not fill completely. We replayed orders that cost 3% on their own over six hours of that day's mainnet prices, with a 3% limit. After three hours they were 48% filled on average, and 3% of them had finished.
 
 **Sending.** Before every slice, the daemon reads the pool again and pauses the order if the slice would pass your cap. It then signs `add_stake_limit`, `remove_stake_limit` or `move_stake_limit` with a price limit, so the chain itself rejects a bad fill. A rejected slice is retried twice, then the order pauses.
 
 **Choosing a validator.** Lexeme compares what stakers earned in the latest payout, after each validator's take, among those holding at least 1% of the subnet's stake. An order stays with one validator from start to finish.
+
+**Changing validator.** This uses the chain's `move_stake` call with the same subnet on both sides. No pool is involved, so there is no slippage or swap fee, only a network fee of about 0.0004 TAO. It moves everything you hold with one validator, and is refused while another order is trading on that subnet.
 
 **When something fails.** If the chain cannot be reached, orders and watchers wait and never trade on old prices. If Lexeme stops while a slice is being sent, that order pauses and asks you to check your stake first, so nothing is traded twice.
 
@@ -183,11 +193,11 @@ To host the web terminal separately from the API, build it with `VITE_API_URL` s
 
 ## Limits and what is next
 
-- **Costs are estimates.** Other people's trades can make an order cost more or less while it runs, and each slice pays its own network fee of about 0.0009 TAO. The cap applies to each slice, not to the whole order.
-- **Your machine has to stay on.** Orders and watchers only run while Lexeme does.
+- **Costs are estimates.** Other people's trades can make an order cost more or less while it runs, and each slice pays its own network fee of about 0.001 TAO. The costs shown include slippage and the chain's swap fee, but not that network fee. The cap applies to each slice, not to the whole order. A price limit covers the whole order, unless you choose to send the rest anyway.
+- **Your machine has to stay on.** Orders and watchers only run while Lexeme does. Unlike the chain's own limit orders, a stop-loss here cannot fire while your machine is off.
 - **APY looks at one payout.** Next: compare validators over many payouts and by uptime.
 - **No alerts yet.** Next: webhook and Telegram messages when an order fills, pauses or triggers.
-- **No mainnet trading in the web terminal yet.** Next: a clear confirmation step and hardware wallet support.
+- **No mainnet trading in the web terminal yet.** Real trades have only been made on testnet so far. Next: a clear confirmation step and hardware wallet support.
 
 ## Development
 

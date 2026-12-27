@@ -22,8 +22,9 @@ export function AbortConfirm({ job, remainingTao, onCancel, onConfirm }: Props) 
           Abort {job.label}?
         </p>
         <p id={`${job.id}-confirm-text`} className="mt-1 text-ink/75">
-          The remaining {left} slices ({formatTao(remainingTao)}) will not be sent. Filled slices stay on chain. This
-          can’t be undone.
+          {job.type === 'Validator'
+            ? 'Your stake stays with its current validator.'
+            : `The remaining ${left} slices (${formatTao(remainingTao)}) will not be sent. Filled slices stay on chain. This can’t be undone.`}
         </p>
       </div>
       <div className="flex gap-2">

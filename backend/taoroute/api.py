@@ -22,10 +22,12 @@ from .models import (
     RebalanceExecuteRequest,
     RebalancePlan,
     RebalancePlanRequest,
+    StakeHolding,
     SubnetPool,
     TradeQuote,
     TwapRequest,
     Validator,
+    ValidatorChangeRequest,
     WalletSelectRequest,
     WalletState,
     WalletUnlockRequest,
@@ -138,6 +140,23 @@ async def validators(netuid: int = Query(..., ge=1, le=65535), network: NetworkI
     if netuid not in await client.get_live_pools(network):
         return []
     return await client.get_validators(network, netuid)
+
+
+@app.get("/api/holdings", response_model=list[StakeHolding])
+async def holdings(netuid: int = Query(..., ge=1, le=65535), network: NetworkId = Query("testnet")):
+    """Who this wallet's stake on a subnet is with."""
+    return await client.get_holdings(network, netuid)
+
+
+@app.get("/api/holdings/apy", response_model=dict[int, Optional[float]])
+async def held_yields(network: NetworkId = Query("testnet")):
+    """Net APY this wallet earns on each subnet it holds, by netuid."""
+    return await client.get_held_yields(network)
+
+
+@app.post("/api/validators/change", response_model=Job)
+async def change_validator(req: ValidatorChangeRequest):
+    return await engine.submit_validator_change(req)
 
 
 @app.get("/api/wallet", response_model=WalletState)

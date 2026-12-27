@@ -35,7 +35,7 @@ from .errors import (
     WalletError,
     WalletSwitched,
 )
-from .models import LocalWalletInfo, NetworkStatus, SubnetPool, Validator, WalletState
+from .models import LocalWalletInfo, NetworkStatus, StakeHolding, SubnetPool, Validator, WalletState
 
 log = logging.getLogger("lexeme")
 
@@ -498,11 +498,13 @@ def build_stake_call(
     to_alpha_price: float,
     resolve_hotkey: Callable[[int], str],
     sale: Optional[tuple[str, int]] = None,
+    price_limit: Optional[float] = None,
 ) -> tuple[str, dict[str, Any]]:
     """
     Build the price-limited call for one slice. allow_partial is off, so the chain either
     fills the whole slice inside the limit or rejects it; slice accounting stays exact.
     alpha_price is the price of the subnet being sold on an unstake or move.
+    price_limit is the order's own limit, which the chain then enforces too. Moves do not have one.
     """
     if alpha_price <= 0 or (from_netuid is not None and to_alpha_price <= 0):
         raise ChainUnavailable("No live price for this subnet.")
@@ -529,20 +531,33 @@ def build_stake_call(
             "limit_price": math.ceil(move_limit_price(alpha_price, to_alpha_price, max_slippage_pct) * RAO),
             "allow_partial": False,
         }
+    if direction == "validator":
+        # The same subnet on both sides, so no pool is involved and there is no price to limit.
+        assert sale is not None
+        held = sum(p.alpha_rao for p in positions if p.netuid == netuid and p.hotkey == sale[0])
+        if held <= 0:
+            raise LexemeError(f"Your stake on SN{netuid} is no longer with that validator.")
+        return "move_stake", {
+            "origin_hotkey": sale[0],
+            "destination_hotkey": resolve_hotkey(netuid),
+            "origin_netuid": netuid,
+            "destination_netuid": netuid,
+            "alpha_amount": held,  # All of it, with whatever it earned since the order was placed
+        }
     if direction == "unstake":
         hotkey, amount = seller(netuid)
         return "remove_stake_limit", {
             "hotkey": hotkey,
             "netuid": netuid,
             "amount_unstaked": amount,
-            "limit_price": math.ceil(unstake_limit_price(alpha_price, max_slippage_pct) * RAO),
+            "limit_price": math.ceil(max(unstake_limit_price(alpha_price, max_slippage_pct), price_limit or 0.0) * RAO),
             "allow_partial": False,
         }
     return "add_stake_limit", {
         "hotkey": resolve_hotkey(netuid),
         "netuid": netuid,
         "amount_staked": int(round(amount_tao * RAO)),
-        "limit_price": math.floor(stake_limit_price(alpha_price, max_slippage_pct) * RAO),
+        "limit_price": math.floor(min(stake_limit_price(alpha_price, max_slippage_pct), price_limit or math.inf) * RAO),
         "allow_partial": False,
     }
 
@@ -556,7 +571,7 @@ class SubtensorClient:
     - Uses direct Substrate WebSocket JSON-RPC for real-time Finney & Testnet block heights
       and live dTAO pool reserves (SubnetTAO, SubnetAlphaIn) with zero Rust build overhead.
     - Automatically integrates with the official `bittensor` SDK when installed for real
-      non-custodial local wallet signing (add_stake, remove_stake, move_stake).
+      non-custodial local wallet signing (add_stake_limit, remove_stake_limit, move_stake_limit, move_stake).
     """
 
     def __init__(self, storage: Optional[Any] = None) -> None:
@@ -617,10 +632,26 @@ class SubtensorClient:
         staked = {int(k): float(v) for k, v in saved.get("stakedByNetuid", {}).items() if float(v) > 0}
         return float(saved.get("freeTao", SANDBOX_START_TAO)), staked
 
-    def _save_sandbox(self, free: float, staked: dict[int, float]) -> None:
+    def _sandbox_validators(self) -> dict[int, dict[str, float]]:
+        """
+        The share of each subnet's sandbox stake that is with a known validator. Shares and not amounts,
+        because a sale takes from all of them alike.
+        """
+        key = self._sandbox_state_key()
+        saved = (self._storage.get_state(key) if self._storage else self._unsaved_sandboxes.get(key)) or {}
+        return {int(n): dict(shares) for n, shares in saved.get("validators", {}).items()}
+
+    def _save_sandbox(
+        self, free: float, staked: dict[int, float], validators: Optional[dict[int, dict[str, float]]] = None
+    ) -> None:
+        """Leaves the validators as they were unless they are given."""
+        if validators is None:
+            validators = self._sandbox_validators()
+        kept = {str(k): round(v, 4) for k, v in staked.items() if round(v, 4) > 0}
         state = {
             "freeTao": round(free, 4),
-            "stakedByNetuid": {str(k): round(v, 4) for k, v in staked.items() if v > 0},
+            "stakedByNetuid": kept,
+            "validators": {str(n): shares for n, shares in validators.items() if shares and str(n) in kept},
         }
         key = self._sandbox_state_key()
         if self._storage:
@@ -1134,11 +1165,11 @@ class SubtensorClient:
     def reset_sandbox(self, seed_portfolio: bool = False) -> None:
         self._wallet_mode = "sandbox"
         if seed_portfolio:
-            self._save_sandbox(200.0, {1: 150.0, 64: 90.0, 18: 60.0})
+            self._save_sandbox(200.0, {1: 150.0, 64: 90.0, 18: 60.0}, {})
         else:
             if self._storage:
                 self._storage.clear_all(wallet_key=self.wallet_key)
-            self._save_sandbox(SANDBOX_START_TAO, {})
+            self._save_sandbox(SANDBOX_START_TAO, {}, {})
         if self._storage:
             self._storage.set_state(
                 "active_wallet",
@@ -1198,6 +1229,69 @@ class SubtensorClient:
             raise ChainUnavailable("Your staked positions could not be read from the chain.") from exc
         self._cache_stakes[ckey] = (time.time(), positions)
         return positions
+
+    async def get_held_yields(self, network: NetworkId) -> dict[int, Optional[float]]:
+        """
+        Net APY this wallet earns on each subnet it holds, from the validators its stake is really with.
+        A validator that did not pay at the latest payout counts as zero. None where that could not be read.
+        """
+        staked = (await self.get_wallet(network)).stakedByNetuid
+        at_once = asyncio.Semaphore(3)  # Each subnet not read lately opens its own connection to the public node.
+
+        async def earned(netuid: int) -> Optional[float]:
+            async with at_once:
+                try:
+                    if not await self.get_validators(network, netuid):
+                        return 0.0
+                    held = await self.get_holdings(network, netuid, max_age=10.0)
+                except ChainUnavailable:
+                    return None
+            total = sum(h.amountTao for h in held)
+            if not total or any(h.paying and h.netApy is None for h in held):
+                return None
+            return round(sum(h.amountTao * (h.netApy or 0.0) for h in held) / total, 1)
+
+        netuids = [n for n, amount in staked.items() if amount >= 0.005]
+        return dict(zip(netuids, await asyncio.gather(*(earned(n) for n in netuids))))
+
+    async def get_holdings(self, network: NetworkId, netuid: int, max_age: float = 0.0) -> list[StakeHolding]:
+        """Who this wallet's stake on a subnet is with, largest first. Read fresh from the chain by default."""
+        pool = (await self.get_live_pools(network)).get(netuid)
+        if pool is None:
+            return []
+        validators = {v.hotkey: v for v in await self.get_validators(network, netuid)}
+        if self._wallet_mode == "local":
+            positions = await self.get_stake_positions(network, self.address_of(self._selected_wallet_name), max_age=max_age)
+            held = {
+                pubkey_to_ss58(bytes.fromhex(p.hotkey[2:])): p.alpha_rao / RAO for p in positions if p.netuid == netuid
+            }
+        else:
+            _, staked = self._load_sandbox()
+            alpha = staked.get(netuid, 0.0) / pool.alphaPrice if network == "testnet" else 0.0
+            shares = self._sandbox_validators().get(netuid, {})
+            held = {hotkey: alpha * share for hotkey, share in shares.items()}
+            rest = 1.0 - sum(shares.values())
+            if validators and rest > 1e-6:
+                # Sandbox stake nobody chose a validator for. Count it as being with the largest.
+                largest = max(validators.values(), key=lambda v: v.stakedAlpha).hotkey
+                held[largest] = held.get(largest, 0.0) + alpha * rest
+        holdings = []
+        for hotkey, amount in held.items():
+            if amount * pool.alphaPrice < 0.005:
+                continue
+            known = validators.get(hotkey)
+            holdings.append(
+                StakeHolding(
+                    netuid=netuid,
+                    hotkey=hotkey,
+                    name=known.name if known else "",
+                    amountTao=round(amount * pool.alphaPrice, 4),
+                    alpha=round(amount, 4),
+                    netApy=known.netApy if known else None,
+                    paying=known is not None,
+                )
+            )
+        return sorted(holdings, key=lambda h: -h.amountTao)
 
     async def _value_stakes(
         self, network: NetworkId, positions: list[StakePosition]
@@ -1304,6 +1398,7 @@ class SubtensorClient:
         to_alpha_price: float,
         sale: Optional[tuple[str, int]],
         validator: Optional[str],
+        price_limit: Optional[float] = None,
     ) -> tuple[str, int]:
         """Blocking SubstrateInterface sign + submit, run via asyncio.to_thread."""
         from substrateinterface import Keypair, SubstrateInterface  # type: ignore
@@ -1338,6 +1433,7 @@ class SubtensorClient:
                 to_alpha_price=to_alpha_price,
                 resolve_hotkey=resolve_hotkey,
                 sale=sale,
+                price_limit=price_limit,
             )
             call = substrate.compose_call(call_module="SubtensorModule", call_function=name, call_params=params)
             extrinsic = substrate.create_signed_extrinsic(call=call, keypair=keypair)
@@ -1370,6 +1466,7 @@ class SubtensorClient:
         sale: Optional[tuple[str, int]] = None,
         wallet_key: Optional[str] = None,
         validator: Optional[str] = None,
+        price_limit: Optional[float] = None,
     ) -> tuple[Optional[str], int]:
         """
         Execute one slice on-chain (when dry_run=False and local coldkey is selected)
@@ -1389,7 +1486,7 @@ class SubtensorClient:
             if not self._sdk_available:
                 raise LexemeError("substrate-interface is not installed: pip install substrate-interface")
             address = self.address_of(name)
-            selling = direction == "unstake" or from_netuid is not None
+            selling = direction in ("unstake", "validator") or from_netuid is not None
             positions = await self.get_stake_positions(network, address, max_age=0.0) if selling else []
             try:
                 return await asyncio.to_thread(
@@ -1407,6 +1504,7 @@ class SubtensorClient:
                     to_alpha_price,
                     sale,
                     validator,
+                    price_limit,
                 )
             finally:
                 # Whatever happened, re-read balances from the chain next time.
@@ -1418,7 +1516,7 @@ class SubtensorClient:
         # No awaits between load and save, so two slices can never overwrite each other.
         free, staked = self._load_sandbox()
         source = netuid if from_netuid is None else from_netuid
-        selling = direction == "unstake" or from_netuid is not None
+        selling = direction in ("unstake", "validator") or from_netuid is not None
         available = staked.get(source, 0.0) if selling else free
         # Amounts are kept to 4 decimals, so the last slice may be a hair over what is left.
         if amount_tao > available + max(0.001, amount_tao * 0.02):
@@ -1426,17 +1524,35 @@ class SubtensorClient:
                 f"Not enough stake on SN{source} for this slice." if selling else "Not enough free TAO for this slice."
             )
         amount_tao = min(amount_tao, available)
-        if from_netuid is not None and to_netuid is not None:
+        validators = self._sandbox_validators()
+
+        def credit(nid: int) -> None:
+            before = staked.get(nid, 0.0)
+            staked[nid] = before + amount_tao
+            shares = {h: share * before / staked[nid] for h, share in validators.get(nid, {}).items()} if staked[nid] else {}
+            if validator and staked[nid]:
+                shares[validator] = shares.get(validator, 0.0) + amount_tao / staked[nid]
+            validators[nid] = shares
+
+        if direction == "validator" and sale and validator:
+            shares = validators.setdefault(netuid, {})
+            asked = amount_tao / available if available else 0.0
+            unknown = max(0.0, 1.0 - sum(shares.values()))
+            moved = shares.pop(sale[0], 0.0)
+            if abs(moved + unknown - asked) < abs(moved - asked):
+                moved += unknown  # Stake with no known validator was shown as being with this one
+            shares[validator] = shares.get(validator, 0.0) + moved
+        elif from_netuid is not None and to_netuid is not None:
             staked[from_netuid] = max(0.0, staked.get(from_netuid, 0.0) - amount_tao)
-            staked[to_netuid] = staked.get(to_netuid, 0.0) + amount_tao
+            credit(to_netuid)
         elif direction == "unstake":
             staked[netuid] = max(0.0, staked.get(netuid, 0.0) - amount_tao)
             free += amount_tao
         else:
             free = max(0.0, free - amount_tao)
-            staked[netuid] = staked.get(netuid, 0.0) + amount_tao
+            credit(netuid)
 
-        self._save_sandbox(free, staked)
+        self._save_sandbox(free, staked, validators)
 
         digest = hashlib.blake2b(
             f"{network}:{direction}:{netuid}:{amount_tao}:{block}:{time.time_ns()}".encode(),

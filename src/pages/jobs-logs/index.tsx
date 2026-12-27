@@ -48,7 +48,8 @@ export default function JobsLogs(props: Props) {
           className="w-full sm:w-auto"
           value={filter}
           onChange={setFilter}
-          options={filters.map(({ value, label }) => ({
+          // Few orders have a time limit, so its tab shows only once one has run out.
+          options={filters.filter(({ value }) => value !== 'expired' || filter === value || count(value) > 0).map(({ value, label }) => ({
             value,
             label: (
               <>
@@ -101,7 +102,7 @@ export const args = {
 }
 
 export const argTypes = {
-  filter: { control: 'select', options: ['all', 'running', 'paused', 'completed', 'aborted', 'dry-run'] },
+  filter: { control: 'select', options: ['all', 'running', 'paused', 'completed', 'expired', 'aborted', 'dry-run'] },
 }
 
 const filters: { value: Filter; label: string }[] = [
@@ -109,6 +110,7 @@ const filters: { value: Filter; label: string }[] = [
   { value: 'running', label: 'Running' },
   { value: 'paused', label: 'Paused' },
   { value: 'completed', label: 'Completed' },
+  { value: 'expired', label: 'Time ran out' },
   { value: 'aborted', label: 'Aborted' },
   { value: 'dry-run', label: 'Dry run' },
 ]

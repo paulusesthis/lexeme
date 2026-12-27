@@ -3,6 +3,7 @@ import asyncio
 import pytest
 
 from taoroute.amm import plan_rebalance, price_impact_pct, quote_trade, walk_pool
+from taoroute.config import SWAP_FEE
 from taoroute.errors import LexemeError, SlippageExceeded
 from taoroute.models import SubnetPool, TargetWeight
 from taoroute.subtensor_client import (
@@ -114,9 +115,10 @@ def test_slicing_never_claims_to_make_an_order_cheaper(direction):
     pool = SubnetPool(netuid=1, name="x", alphaPrice=0.02, liquidityTao=1146)
     once, sliced = quote_trade(pool, 50, slices=1), quote_trade(pool, 50)
     assert sliced.slices == 9 and sliced.slicePct < 0.5
-    assert (sliced.costPct, sliced.costTao) == (once.costPct, once.costTao) == (4.181, 2.0903)
+    assert (sliced.costPct, sliced.costTao) == (once.costPct, once.costTao) == (4.227, 2.1134)
 
-    amounts = [50 / 9] * 9
+    fee = 50 * SWAP_FEE  # Taken before the swap
+    amounts = [(50 - fee) / 9] * 9
     fills = walk_pool(0.02, 1146, amounts, direction)
     if direction == "stake":
         kept = sum(tao / price for tao, (price, _) in zip(amounts, fills)) * 0.02  # Alpha bought, at the price before the order
@@ -125,9 +127,24 @@ def test_slicing_never_claims_to_make_an_order_cheaper(direction):
     assert 50 - kept == pytest.approx(once.costTao, abs=1e-4)
 
 
+@pytest.mark.parametrize(
+    "liquidity, amount, expected_pct",
+    [(1000.0, 500.0, 33.3557), (1000.0, 1.0, 0.1502)],
+)
+def test_cost_counts_the_fee_before_the_swap(liquidity, amount, expected_pct):
+    """Worked out by hand from x * y = k, with the fee taken off the TAO first."""
+    into_pool = amount * (1 - SWAP_FEE)
+    alpha_out = liquidity * into_pool / (liquidity + into_pool)  # One Alpha is worth one TAO here
+    pool = SubnetPool(netuid=1, name="x", alphaPrice=1.0, liquidityTao=liquidity)
+    quote = quote_trade(pool, amount)
+    assert quote.costTao == pytest.approx(amount - alpha_out, abs=1e-4)
+    assert quote.costPct == pytest.approx(expected_pct, abs=1e-3)
+
+
 def test_rebalance_cost_covers_both_pools_and_every_leg():
     pools = {n: SubnetPool(netuid=n, name="x", alphaPrice=0.02, liquidityTao=1000) for n in (1, 2, 3)}
     plan = plan_rebalance({1: 100.0}, [TargetWeight(netuid=2, pct=50), TargetWeight(netuid=3, pct=50)], pools)
     # 100 leaves one pool, and 50 enters each of the other two.
-    expected = 100 * 100 / 1100 + 2 * 50 * 50 / 1050
-    assert plan.totalMoveTao == 100 and plan.estSlippageCostTao == pytest.approx(expected, abs=0.01)
+    # The swap fee is paid once per move, not once per pool.
+    expected = 100 * 100 / 1100 + 2 * 50 * 50 / 1050 + 100 * SWAP_FEE
+    assert plan.totalMoveTao == 100 and plan.estCostTao == pytest.approx(expected, abs=0.01)

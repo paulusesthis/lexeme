@@ -10,8 +10,8 @@ import { Segmented } from '../../../components/ui/Segmented'
 import { useTaoRoute } from '../../../context/TaoRouteContext'
 import { Range } from '../../../components/ui/Range'
 import { balanceError, formatBalance, roundDown, sliceError } from '../../../lib/balance'
-import { blocksToMinutes, formatMinutes } from '../../../lib/format'
-import { twapIntervals, type NetworkId } from '../../../data/mockData'
+import { blocksToMinutes, formatDuration, formatMinutes, formatPrice } from '../../../lib/format'
+import { twapIntervals, twapTimeLimits, type NetworkId, type OnExpiry } from '../../../data/mockData'
 import { Toggle } from './Toggle'
 import type { Order, OrderState } from './types'
 
@@ -23,6 +23,9 @@ type Props = {
   /** The most of it this order can use, after network fees. */
   maxTao: number
   sliceCount: number
+  /** How many of them the price limit lets out now. */
+  goesNow: number
+  alphaPrice: number
   status: OrderState
   /** The action being sent right now, if any. */
   pending: OrderState | null
@@ -40,6 +43,8 @@ export function OrderBuilder({
   balanceTao,
   maxTao,
   sliceCount,
+  goesNow,
+  alphaPrice,
   status,
   pending,
   network,
@@ -55,6 +60,7 @@ export function OrderBuilder({
   const known = !loading && Boolean(wallet.balancesKnown)
   const amountError = known ? balanceError(amountTao, balanceTao, maxTao, order.side) || sliceError(sliceCount) : ''
   const ready = known && amountTao > 0 && !amountError
+  const limitPrice = alphaPrice * (1 + ((staking ? 1 : -1) * order.priceLimitPct) / 100)
   const dryRunOnly = network === 'finney'
 
   return (
@@ -171,6 +177,75 @@ export function OrderBuilder({
           checked={order.autoPause}
           onChange={(autoPause) => onChange({ autoPause })}
         />
+
+        <Toggle
+          label="Price limit"
+          description={`Slices wait while the price is too ${staking ? 'high' : 'low'}.`}
+          info={
+            <>
+              <span className="block text-ink">
+                Each slice you {staking ? 'stake pushes the price up' : 'unstake pushes the price down'}. With a limit,
+                Lexeme waits when the next slice would pass it.
+              </span>
+              <span className="block">
+                It continues if other people’s trades bring the price back. That may not happen, so a large order can
+                stay partly unfilled.
+              </span>
+            </>
+          }
+          checked={order.priceLimit}
+          onChange={(priceLimit) => onChange({ priceLimit })}
+        />
+
+        {order.priceLimit && (
+          <>
+            <Field
+              label={staking ? 'Highest price' : 'Lowest price'}
+              htmlFor="twap-price-limit"
+              aside={
+                <span className="font-mono">
+                  {staking ? '+' : '-'}
+                  {order.priceLimitPct}% <span className="ml-1.5 text-sm text-ink">{formatPrice(limitPrice)} TAO</span>
+                </span>
+              }
+            >
+              <Range
+                id="twap-price-limit"
+                min={1}
+                max={10}
+                step={1}
+                value={order.priceLimitPct}
+                aria-valuetext={`${order.priceLimitPct}% ${staking ? 'above' : 'below'} the price now`}
+                onChange={(event) => onChange({ priceLimitPct: Number(event.target.value) })}
+              />
+            </Field>
+
+            <Field label="Time limit" htmlFor="twap-time-limit">
+              <Select
+                id="twap-time-limit"
+                value={order.expireBlocks}
+                onChange={(event) => onChange({ expireBlocks: Number(event.target.value) })}
+              >
+                {twapTimeLimits.map((blocks) => (
+                  <option key={blocks} value={blocks}>
+                    {formatDuration(blocks)}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+
+            <Field label="When time runs out" htmlFor="twap-on-expiry">
+              <Select
+                id="twap-on-expiry"
+                value={order.onExpiry}
+                onChange={(event) => onChange({ onExpiry: event.target.value as OnExpiry })}
+              >
+                <option value="stop">{staking ? 'Keep the rest in my wallet' : 'Keep the rest staked'}</option>
+                <option value="send">Send the rest anyway</option>
+              </Select>
+            </Field>
+          </>
+        )}
       </div>
 
       <div className="border-t border-line p-4 sm:p-5">
@@ -198,8 +273,11 @@ export function OrderBuilder({
             </>
           ) : status === 'dry-run' ? (
             <>
-              <span className="text-ink">Dry run passed.</span> All {sliceCount} slices stay under{' '}
-              {order.maxSlippagePct.toFixed(1)}%. Nothing was signed.
+              <span className="text-ink">Dry run passed.</span>{' '}
+              {goesNow < sliceCount
+                ? `${goesNow} of ${sliceCount} slices fit your limit now, and the rest would wait.`
+                : `All ${sliceCount} slices stay under ${order.maxSlippagePct.toFixed(1)}%.`}{' '}
+              Nothing was signed.
             </>
           ) : dryRunOnly ? (
             <>

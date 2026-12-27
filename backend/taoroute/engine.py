@@ -5,7 +5,7 @@ import logging
 import math
 from typing import Optional
 
-from .amm import plan_rebalance, price_impact_pct, quote_trade, walk_pool
+from .amm import passes_limit, plan_rebalance, price_after, price_impact_pct, price_limit, quote_trade, walk_pool
 from .config import DEMO_KEPT_JOBS, DEMO_MAX_ACTIVE, MAX_SLICES, NetworkId, mainnet_enabled, public_demo
 from .errors import (
     ChainUnavailable,
@@ -18,6 +18,7 @@ from .errors import (
 from .models import (
     Job,
     JobSlice,
+    JobStatus,
     PoolStats,
     RebalanceExecuteRequest,
     RebalancePlan,
@@ -26,6 +27,7 @@ from .models import (
     TradeQuote,
     TwapRequest,
     Validator,
+    ValidatorChangeRequest,
     Watcher,
     WatcherCreate,
 )
@@ -37,6 +39,7 @@ from .subtensor_client import (
     SubtensorClient,
     sale_size,
     split_sale,
+    ss58_to_pubkey,
 )
 
 log = logging.getLogger("lexeme")
@@ -87,6 +90,7 @@ class ExecutionEngine:
         self._stopping = False
         self._wake: Optional[asyncio.Event] = None
         self._retries: dict[str, tuple[int, int]] = {}  # job id -> (attempts, retry at block)
+        self._price_checked: dict[str, int] = {}  # job id -> block its price limit was last checked at
 
     def start(self) -> None:
         if self._task is None or self._task.done():
@@ -150,10 +154,15 @@ class ExecutionEngine:
                 self._pause(job, f"Paused on slice {len(job.log) + 1}: {exc}")
 
     def _pause(self, job: Job, reason: str) -> None:
+        self._stop_job(job, "paused", reason)
+
+    def _stop_job(self, job: Job, status: JobStatus, reason: Optional[str] = None) -> None:
         self._retries.pop(job.id, None)
+        self._price_checked.pop(job.id, None)
         current = self.storage.get_job(job.id)
+        # An abort or pause by the user in the meantime must stand.
         if current and current.status == "running":
-            self.storage.update_job_status(job.id, "paused", pause_reason=reason)
+            self.storage.update_job_status(job.id, status, pause_reason=reason)
 
     async def _run_next_slice(self, job: Job, wallet_key: str) -> None:
         if job.inFlight:
@@ -167,11 +176,19 @@ class ExecutionEngine:
         if not job.dryRun:
             require_live_allowed(job.network)
         block = await self.client.get_live_block(job.network)
+        limit = job.priceLimit
+        if limit is not None and job.expiresAtBlock is not None and block >= job.expiresAtBlock:
+            if job.onExpiry == "stop":
+                self._stop_job(job, "expired")
+                return
+            limit = None  # Time is up, so the rest goes out at whatever the price is.
         if job.log and block < job.log[-1].block + job.intervalBlocks:
             return
         attempts, retry_at = self._retries.get(job.id, (0, 0))
         if block < retry_at:
             return
+        if limit is not None and self._price_checked.get(job.id) == block:
+            return  # The price only changes once per block.
 
         number = len(job.log) + 1
         schedule = (self.storage.get_job_plan_meta(job.id) or {}).get("slices", [])
@@ -194,13 +211,33 @@ class ExecutionEngine:
             job.network, max_age=SLICE_QUOTE_MAX_AGE, only={netuid} | ({int(from_nid)} if from_nid is not None else set())
         )
         pool = require_pool(pools, netuid)
+        if from_nid is None and not is_local(wallet_key):
+            # Sandbox slices never reach the real pool, so add what this order would have done to it.
+            traded = sum(s.amountTao for s in job.log)
+            pool = pool.model_copy(
+                update={
+                    "alphaPrice": price_after(pool.alphaPrice, pool.liquidityTao, traded, direction),
+                    "liquidityTao": pool.liquidityTao + traded,
+                }
+            )
         source = require_pool(pools, int(from_nid)) if from_nid is not None else pool
 
         if sale:
             amount = sale[1] / RAO * source.alphaPrice  # What this much Alpha is worth now
 
-        # A move trades against both pools, so the shallower one decides.
-        est_slippage = round(price_impact_pct(min(pool.liquidityTao, source.liquidityTao), amount), 3)
+        if limit is not None:
+            self._price_checked[job.id] = block
+            if passes_limit(price_after(pool.alphaPrice, pool.liquidityTao, amount, direction), limit, direction):
+                if not job.waitingForPrice:
+                    self.storage.set_waiting(job.id)
+                return
+
+        # A move trades against both pools, so the shallower one decides. Changing validator trades against none.
+        est_slippage = (
+            0.0
+            if direction == "validator"
+            else round(price_impact_pct(min(pool.liquidityTao, source.liquidityTao), amount), 3)
+        )
         if job.autoPause and est_slippage > job.maxSlippagePct:
             self._pause(
                 job,
@@ -230,6 +267,7 @@ class ExecutionEngine:
                 sale=sale,
                 wallet_key=wallet_key,
                 validator=validator,
+                price_limit=limit,
             )
         except Exception as exc:
             # We know how this ended, unlike a crash, so the slice is no longer in flight.
@@ -243,6 +281,7 @@ class ExecutionEngine:
             return
 
         self._retries.pop(job.id, None)
+        self._price_checked.pop(job.id, None)
         self.storage.append_slice(
             job.id,
             JobSlice(
@@ -327,9 +366,10 @@ class ExecutionEngine:
         amount_tao: float,
         max_slippage_pct: float = 0.5,
         slices: Optional[int] = None,
+        price_limit_pct: Optional[float] = None,
     ) -> TradeQuote:
         pool = require_pool(await self.client.get_live_pools(network), netuid)
-        return quote_trade(pool, amount_tao, max_slippage_pct=max_slippage_pct, slices=slices)
+        return quote_trade(pool, amount_tao, max_slippage_pct=max_slippage_pct, slices=slices, price_limit_pct=price_limit_pct)
 
     async def submit_twap(
         self,
@@ -348,8 +388,19 @@ class ExecutionEngine:
             req.amountTao,
             max_slippage_pct=req.maxSlippagePct,
             slices=req.slices,
+            price_limit_pct=req.priceLimitPct,
         )
         require_slices(quote.slices)
+        limit = price_limit(quote.alphaPrice, req.priceLimitPct, req.direction) if req.priceLimitPct else None
+
+        def fits(tao: float) -> bool:
+            """Whether this much of the order can go through before the price passes the limit."""
+            return limit is None or not passes_limit(
+                price_after(quote.alphaPrice, quote.liquidityTao, tao, req.direction), limit, req.direction
+            )
+
+        if not fits(req.amountTao / quote.slices):
+            raise InvalidOrder("One slice alone would push the price past your limit. Use more slices or a wider limit.")
         validator = None
         if req.direction == "stake":
             validator = await self._choose_validator(req.network, req.netuid, req.hotkeySs58, live=self._is_real(req.dryRun, wallet_key))
@@ -374,7 +425,8 @@ class ExecutionEngine:
         status = "running"
         if req.dryRun:
             status = "dry-run"
-            amounts = [quote.sliceTao] * quote.slices
+            # Only what would go out now. With a price limit, when the rest would follow is up to other traders.
+            amounts = [quote.sliceTao] * sum(fits(slice_tao * i) for i in range(1, quote.slices + 1))
             fills = walk_pool(quote.alphaPrice, quote.liquidityTao, amounts, req.direction)
             for i, (fill_price, slip) in enumerate(fills, start=1):
                 log.append(
@@ -404,6 +456,9 @@ class ExecutionEngine:
             createdAt=utc_now(),
             validatorHotkey=validator.hotkey if validator else "",
             validatorName=validator.name if validator else "",
+            priceLimit=limit,
+            expiresAtBlock=block + req.expireBlocks if limit is not None else None,
+            onExpiry=req.onExpiry,
             log=log,
         )
         return self.storage.create_job(job, plan_meta={"slices": specs}, wallet_key=wallet_key)
@@ -588,6 +643,67 @@ class ExecutionEngine:
             log=log,
         )
         return self.storage.create_job(job, plan_meta={"slices": slice_specs}, wallet_key=wallet_key)
+
+    async def submit_validator_change(self, req: ValidatorChangeRequest) -> Job:
+        """Move everything held with one validator to another on the same subnet, without unstaking it."""
+        wallet_key = self.client.wallet_key
+        if not req.dryRun:
+            require_live_allowed(req.network)
+        self._limit_demo(wallet_key)
+        netuid = req.netuid
+        pool = require_pool(await self.client.get_live_pools(req.network), netuid)
+        to = await self._choose_validator(req.network, netuid, req.toHotkey, live=True)
+        if to is None:
+            raise InvalidOrder(f"No validator on SN{netuid} is paying stakers right now, so there is no better one to move to.")
+        held = await self.client.get_holdings(req.network, netuid)
+        if not held:
+            raise InvalidOrder(f"You have nothing staked on SN{netuid}.")
+        if req.fromHotkey:
+            found = [h for h in held if h.hotkey == req.fromHotkey]
+            if not found:
+                raise InvalidOrder(f"You have nothing staked with that validator on SN{netuid}.")
+        else:
+            found = [h for h in held if h.hotkey != to.hotkey]
+            if len(found) > 1:
+                raise InvalidOrder(f"Your stake on SN{netuid} is with several validators. Choose which one to move from.")
+        if not found or found[0].hotkey == to.hotkey:
+            raise InvalidOrder(f"Your stake on SN{netuid} is already with that validator.")
+        jobs = self.storage.list_jobs(network=req.network, wallet_key=wallet_key)
+        busy = next((j for j in jobs if j.status in ("running", "paused") and not j.dryRun and netuid in j.netuids), None)
+        if busy:
+            # A sale is planned validator by validator, so moving the stake would break it.
+            raise InvalidOrder(f"{busy.label} is still trading on SN{netuid}. Let it finish or abort it first.")
+        block = await self.client.get_live_block(req.network)
+        self._require_wallet(wallet_key)
+        holding = found[0]
+        pubkey = ss58_to_pubkey(holding.hotkey) if is_local(wallet_key) else None
+        spec = {
+            "netuid": netuid,
+            "amountTao": holding.amountTao,
+            "direction": "validator",
+            "hotkey": "0x" + pubkey.hex() if pubkey else holding.hotkey,
+            "alphaRao": int(holding.alpha * RAO),
+            "validator": to.hotkey,
+        }
+        simulated = JobSlice(slice=1, block=block, amountTao=holding.amountTao, fillPrice=pool.alphaPrice, slippagePct=0.0)
+        job = Job(
+            id=self.storage.next_job_id(),
+            type="Validator",
+            action="Change validator",
+            netuids=[netuid],
+            network=req.network,
+            status="dry-run" if req.dryRun else "running",
+            amountTao=holding.amountTao,
+            totalSlices=1,
+            intervalBlocks=1,
+            maxSlippagePct=0.0,
+            dryRun=req.dryRun,
+            createdAt=utc_now(),
+            validatorHotkey=to.hotkey,
+            validatorName=to.name,
+            log=[simulated] if req.dryRun else [],
+        )
+        return self.storage.create_job(job, plan_meta={"slices": [spec]}, wallet_key=wallet_key)
 
     async def create_watcher(self, req: WatcherCreate) -> Watcher:
         wallet_key = self.client.wallet_key

@@ -8,7 +8,9 @@ export function buildSchedule(
   liquidityTao: number,
   order: Order,
   state: OrderState,
-  headBlock: number = fallbackBlock
+  headBlock: number = fallbackBlock,
+  /** How many slices the price limit lets out now. */
+  goesNow: number = quote.slices
 ): Slice[] {
   if (quote.sliceTao <= 0 || quote.slices > MAX_SLICES) return []
   const baseBlock = headBlock > 0 ? headBlock : fallbackBlock
@@ -17,6 +19,7 @@ export function buildSchedule(
     amountTao: quote.sliceTao,
     block: baseBlock + i * order.intervalBlocks,
     impactPct: priceImpactPct(liquidityTao + i * quote.sliceTao, quote.sliceTao),
+    waits: i >= goesNow,
     status: sliceStatus(i, state),
   }))
 }

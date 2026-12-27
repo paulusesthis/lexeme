@@ -19,11 +19,17 @@ HISTORY_ENDPOINTS: dict[NetworkId, str] = {
 }
 
 BLOCK_SECONDS = 12
+# What the chain takes from every trade in a subnet pool, before the swap. Its default, used by every subnet
+# checked on 2026-12-27. Keep in step with src/lib/trade.ts.
+SWAP_FEE = 33 / 65535
 DEFAULT_VALIDATOR_TAKE = 0.18
 DEFAULT_MAX_SLIPPAGE_PCT = 0.5
 # Slices are sized 1.5% under the cap, so a small change in the pool does not pause the order.
 SLICE_MARGIN = 0.015
 MIN_TWAP_SLICES = 1
+# How long an order with a price limit waits, unless told otherwise: a day, and never more than a week.
+DEFAULT_EXPIRE_BLOCKS = 7200
+MAX_EXPIRE_BLOCKS = 7 * 7200
 # Every slice is stored and shown, so an unbounded order could exhaust memory. Keep in step with src/lib/trade.ts.
 MAX_SLICES = 2000
 TAO_SUPPLY = 21_000_000

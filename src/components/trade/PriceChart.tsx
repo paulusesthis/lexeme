@@ -9,24 +9,30 @@ type Props = {
   amountTao: number
   slices: number
   intervalBlocks: number
+  /** Percent the price may move before slices wait, and how many slices go out before that. */
+  limitPct?: number
+  goesNow?: number
   side?: 'stake' | 'unstake'
   className?: string
 }
 
 /** The pool price while an order runs: one step per slice, up for a stake and down for an unstake. */
-export function PriceChart({ liquidityTao, amountTao, intervalBlocks, side = 'stake', ...props }: Props) {
+export function PriceChart({ liquidityTao, amountTao, intervalBlocks, side = 'stake', limitPct, ...props }: Props) {
   // Never draw more than an order can have, whatever is typed.
   const slices = Math.min(props.slices, MAX_SLICES)
-  const end = priceMovePct(liquidityTao, amountTao, side)
-  const top = Math.max(end * 1.14, 0.1)
-  const last = Math.max(slices, 3) * intervalBlocks * 1.05
+  const sent = Math.min(props.goesNow ?? slices, slices)
+  const waits = sent < slices
+  const end = priceMovePct(liquidityTao, (amountTao * sent) / slices, side)
+  const top = Math.max(Math.max(end, limitPct ?? 0) * 1.14, 0.1)
+  // When slices wait, leave room after the last one to show the price staying there.
+  const last = Math.max(sent, 3) * intervalBlocks * (waits ? 1.5 : 1.05)
   const first = -last / 24
 
   const across = (block: number) => ((block - first) / (last - first)) * 100
   // A stake climbs from the bottom edge, an unstake falls from the top one.
   const down = (pct: number) => (side === 'stake' ? 100 - (pct / top) * 100 : (pct / top) * 100)
 
-  const steps = Array.from({ length: slices }, (_, i) => {
+  const steps = Array.from({ length: sent }, (_, i) => {
     const after = priceMovePct(liquidityTao, (amountTao * (i + 1)) / slices, side)
     return `H${across(i * intervalBlocks).toFixed(3)}V${down(after).toFixed(3)}`
   }).join('')
@@ -38,10 +44,10 @@ export function PriceChart({ liquidityTao, amountTao, intervalBlocks, side = 'st
     <div>
       <div
         role="img"
-        aria-label={`Pool price while the order runs. It ${side === 'stake' ? 'rises' : 'falls'} ${end.toFixed(1)}% over ${slices} ${slices === 1 ? 'slice' : 'slices'}.`}
+        aria-label={`Pool price while the order runs. It ${side === 'stake' ? 'rises' : 'falls'} ${end.toFixed(1)}% over ${sent} ${sent === 1 ? 'slice' : 'slices'}.${waits ? ` The other ${slices - sent} wait at your ${limitPct}% limit.` : ''}`}
         className={cn('relative', side === 'stake' ? 'border-b border-white/25' : 'border-t border-white/25', props.className)}
       >
-        {ticks(top, [0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 5000]).map((pct) => (
+        {ticks(top, [0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 5000]).filter((pct) => pct !== limitPct).map((pct) => (
           <div key={pct} className="absolute inset-x-0 border-t border-white/[0.06]" style={{ top: `${down(pct)}%` }}>
             <span
               className={cn(
@@ -55,6 +61,20 @@ export function PriceChart({ liquidityTao, amountTao, intervalBlocks, side = 'st
             </span>
           </div>
         ))}
+
+        {limitPct !== undefined && (
+          <div className="absolute inset-x-0 border-t border-dashed border-white/40" style={{ top: `${down(limitPct)}%` }}>
+            <span
+              className={cn(
+                'absolute right-0 text-[11px] tabular-nums leading-none text-ink',
+                side === 'stake' ? 'bottom-1.5' : 'top-1.5'
+              )}
+            >
+              Your limit {sign}
+              {limitPct}%
+            </span>
+          </div>
+        )}
 
         <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 size-full" fill="none">
           <path d={`${line}V${down(0)}Z`} className="fill-accent/[0.07]" />

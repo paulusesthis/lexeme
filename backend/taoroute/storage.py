@@ -51,6 +51,10 @@ class Storage:
                     in_flight INTEGER NOT NULL DEFAULT 0,
                     validator_hotkey TEXT NOT NULL DEFAULT '',
                     validator_name TEXT NOT NULL DEFAULT '',
+                    price_limit REAL,
+                    expires_at_block INTEGER,
+                    on_expiry TEXT NOT NULL DEFAULT 'stop',
+                    waiting_for_price INTEGER NOT NULL DEFAULT 0,
                     created_at TEXT NOT NULL
                 );
 
@@ -102,6 +106,14 @@ class Storage:
 
             if "in_flight" not in job_cols:
                 conn.execute("ALTER TABLE jobs ADD COLUMN in_flight INTEGER NOT NULL DEFAULT 0")
+            for column, kind in (
+                ("price_limit", "REAL"),
+                ("expires_at_block", "INTEGER"),
+                ("on_expiry", "TEXT NOT NULL DEFAULT 'stop'"),
+                ("waiting_for_price", "INTEGER NOT NULL DEFAULT 0"),
+            ):
+                if column not in job_cols:
+                    conn.execute(f"ALTER TABLE jobs ADD COLUMN {column} {kind}")
             for table, columns, column in (
                 ("jobs", job_cols, "validator_hotkey"),
                 ("jobs", job_cols, "validator_name"),
@@ -199,8 +211,9 @@ class Storage:
                 INSERT INTO jobs (
                     id, number, type, action, netuids_json, network, wallet_key, status,
                     amount_tao, total_slices, interval_blocks, max_slippage_pct,
-                    auto_pause, dry_run, pause_reason, plan_json, validator_hotkey, validator_name, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    auto_pause, dry_run, pause_reason, plan_json, validator_hotkey, validator_name,
+                    price_limit, expires_at_block, on_expiry, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     job.id,
@@ -221,6 +234,9 @@ class Storage:
                     json.dumps(plan_meta) if plan_meta else None,
                     job.validatorHotkey,
                     job.validatorName,
+                    job.priceLimit,
+                    job.expiresAtBlock,
+                    job.onExpiry,
                     job.createdAt,
                 ),
             )
@@ -252,12 +268,17 @@ class Storage:
     def append_slice(self, job_id: str, s: JobSlice) -> None:
         with self._connect() as conn:
             self._insert_slice(conn, job_id, s)
-            conn.execute("UPDATE jobs SET in_flight = 0 WHERE id = ?", (job_id,))
+            conn.execute("UPDATE jobs SET in_flight = 0, waiting_for_price = 0 WHERE id = ?", (job_id,))
 
     def set_in_flight(self, job_id: str, slice_number: int) -> None:
         """Note which slice is being sent, or 0 for none, so a crash mid-send is noticed on restart."""
         with self._connect() as conn:
             conn.execute("UPDATE jobs SET in_flight = ? WHERE id = ?", (slice_number, job_id))
+
+    def set_waiting(self, job_id: str) -> None:
+        """Note that the next slice is held back by the price limit. Cleared when one is sent or the status changes."""
+        with self._connect() as conn:
+            conn.execute("UPDATE jobs SET waiting_for_price = 1 WHERE id = ? AND status = 'running'", (job_id,))
 
     def prune_finished_jobs(self, wallet_key: str, keep: int) -> None:
         with self._connect() as conn:
@@ -273,7 +294,7 @@ class Storage:
     def update_job_status(self, job_id: str, status: JobStatus, pause_reason: Optional[str] = None) -> Optional[Job]:
         with self._connect() as conn:
             conn.execute(
-                "UPDATE jobs SET status = ?, pause_reason = ? WHERE id = ?",
+                "UPDATE jobs SET status = ?, pause_reason = ?, waiting_for_price = 0 WHERE id = ?",
                 (status, pause_reason, job_id),
             )
         return self.get_job(job_id)
@@ -352,6 +373,10 @@ class Storage:
             createdAt=row["created_at"],
             validatorHotkey=row["validator_hotkey"],
             validatorName=row["validator_name"],
+            priceLimit=row["price_limit"],
+            expiresAtBlock=row["expires_at_block"],
+            onExpiry=row["on_expiry"],
+            waitingForPrice=bool(row["waiting_for_price"]),
             log=slices,
         )
 

@@ -1,4 +1,4 @@
-import type { Job, NetworkId, Subnet, TargetWeight, Watcher, WatcherKind } from '../data/mockData'
+import type { Job, NetworkId, OnExpiry, Subnet, TargetWeight, Watcher, WatcherKind } from '../data/mockData'
 
 export type NetworkStatusResponse = {
   network: NetworkId
@@ -26,6 +26,17 @@ export type ValidatorResponse = {
   stakedAlpha: number
   sharePct: number
   recommended: boolean
+}
+
+/** What the wallet has staked with one validator on one subnet. */
+export type HoldingResponse = {
+  hotkey: string
+  /** Empty if the validator has not set one, or is not paying stakers. */
+  name: string
+  amountTao: number
+  netApy: number | null
+  /** Whether they paid stakers at the latest payout. */
+  paying: boolean
 }
 
 export type WalletResponse = {
@@ -100,6 +111,13 @@ export const api = {
   getSubnets: (network: NetworkId) => request<Subnet[]>(`/api/subnets?network=${network}`),
   getValidators: (netuid: number, network: NetworkId) =>
     request<ValidatorResponse[]>(`/api/validators?netuid=${netuid}&network=${network}`),
+  /** Who the wallet's stake on a subnet is with, largest first. */
+  getHoldings: (netuid: number, network: NetworkId) =>
+    request<HoldingResponse[]>(`/api/holdings?netuid=${netuid}&network=${network}`),
+  /** Net APY the wallet earns on each subnet it holds, from the validators its stake is with. Null if unread. */
+  getHeldApy: (network: NetworkId) => request<Record<number, number | null>>(`/api/holdings/apy?network=${network}`),
+  changeValidator: (body: { network: NetworkId; netuid: number; fromHotkey: string; toHotkey: string; dryRun: boolean }) =>
+    request<Job>('/api/validators/change', { method: 'POST', body: JSON.stringify(body) }),
   getWallet: (network: NetworkId) => request<WalletResponse>(`/api/wallet?network=${network}`),
   selectWallet: (body: { mode: 'sandbox' | 'local'; walletName?: string }, network: NetworkId) =>
     request<WalletResponse>(`/api/wallet/select?network=${network}`, {
@@ -129,6 +147,10 @@ export const api = {
     autoPause: boolean
     dryRun: boolean
     hotkeySs58?: string
+    /** How far the price may move from where it is now, in percent, before slices wait. */
+    priceLimitPct?: number
+    expireBlocks?: number
+    onExpiry?: OnExpiry
   }) => request<Job>('/api/twap', { method: 'POST', body: JSON.stringify(body) }),
 
   pauseJob: (id: string) => request<Job>(`/api/jobs/${id}/pause`, { method: 'POST' }),

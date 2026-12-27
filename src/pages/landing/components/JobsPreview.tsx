@@ -3,7 +3,7 @@ import React from 'react'
 import { useTaoRoute } from '../../../context/TaoRouteContext'
 import { cn } from '../../../lib/cn'
 import type { Navigate } from '../../../types/routes'
-import { JobTitle, SliceMarks, statuses } from '../../jobs-logs/components/JobSummary'
+import { JobTitle, SliceMarks, statuses, statusLabel } from '../../jobs-logs/components/JobSummary'
 
 import { PreviewEmpty } from './PreviewEmpty'
 
@@ -30,7 +30,7 @@ export function JobsPreview({ onNavigate }: { onNavigate?: Navigate }) {
                 <JobTitle job={job} />
               </span>
               <span className="mt-1 flex gap-4 text-[13px] text-muted">
-                <span className={cn(statuses[job.status].text)}>{statuses[job.status].label}</span>
+                <span className={cn(statuses[job.status].text)}>{statusLabel(job)}</span>
                 <span className="tabular-nums">{job.label}</span>
               </span>
             </span>

@@ -333,7 +333,8 @@ export function CreateWatcher({ initialKind, trade, network, onCreate }: Props) 
             ) : (
               <>
                 {slices > 1 ? `Sent in ${slices} slices, it` : 'Sent at once, it'} would lose about{' '}
-                <span className="whitespace-nowrap tabular-nums text-ink">{formatTao(quote.costTao)}</span> to slippage.
+                <span className="whitespace-nowrap tabular-nums text-ink">{formatTao(quote.costTao)}</span> to slippage
+                and the swap fee.
               </>
             )}
           </p>

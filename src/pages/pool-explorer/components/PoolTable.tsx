@@ -72,7 +72,7 @@ export function PoolTable({ pools, onTrade, limit, pinned, enterFrom, flush }: P
           {header('change', '24h', 'max-lg:hidden lg:w-[8%]')}
           {header('liquidity', 'Liquidity', 'max-md:hidden md:w-[11%] lg:w-[10%]')}
           {header('apy', 'Net APY', 'w-[24%] sm:w-[14%] md:w-[12%] lg:w-[10%]')}
-          {header('cost', 'Slippage', cn('w-[30%] sm:w-[16%] md:w-[13%] lg:w-[11%]', flush && 'max-sm:pr-0'))}
+          {header('cost', 'Cost', cn('w-[30%] sm:w-[16%] md:w-[13%] lg:w-[11%]', flush && 'max-sm:pr-0'))}
           {header('lost', 'TAO lost', cn('max-sm:hidden sm:w-[16%] md:w-[12%] lg:w-[11%]', flush && 'max-md:pr-0'))}
           <Th className="max-md:hidden md:w-24">
             <span className="sr-only">Action</span>

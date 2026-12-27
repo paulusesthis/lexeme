@@ -16,7 +16,8 @@ export function CostSentence({ quote, maxSlippagePct, className }: Props) {
       )}
     >
       This order loses{' '}
-      <span className="whitespace-nowrap font-medium tabular-nums text-ink">{formatTao(quote.costTao)}</span> to slippage.{' '}
+      <span className="whitespace-nowrap font-medium tabular-nums text-ink">{formatTao(quote.costTao)}</span> to slippage and
+      the swap fee.{' '}
       {quote.slices > 1
         ? `Lexeme sends it in ${quote.slices} slices, each under ${maxSlippagePct}%.`
         : 'It is small enough to send at once.'}

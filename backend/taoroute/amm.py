@@ -3,7 +3,7 @@ from __future__ import annotations
 import math
 from typing import Optional
 
-from .config import MIN_TWAP_SLICES, SLICE_MARGIN
+from .config import MIN_TWAP_SLICES, SLICE_MARGIN, SWAP_FEE
 from .models import RebalanceLeg, RebalancePlan, SubnetPool, TargetWeight, TradeQuote
 
 
@@ -19,6 +19,30 @@ def slippage_tao(liquidity_tao: float, amount_tao: float) -> float:
     return amount_tao * price_impact_pct(liquidity_tao, amount_tao) / 100.0
 
 
+def order_cost_tao(liquidity_tao: float, amount_tao: float) -> float:
+    """TAO an order loses to the swap fee, which is taken first, and then to slippage. Matches the chain's own quote."""
+    if amount_tao <= 0 or liquidity_tao <= 0:
+        return 0.0
+    fee = amount_tao * SWAP_FEE
+    return fee + slippage_tao(liquidity_tao, amount_tao - fee)
+
+
+def price_after(price: float, liquidity_tao: float, amount_tao: float, direction: str) -> float:
+    """Pool price once an order has gone through: higher after a stake, lower after an unstake."""
+    moved = (1.0 + amount_tao / max(1e-6, liquidity_tao)) ** 2
+    return price / moved if direction == "unstake" else price * moved
+
+
+def price_limit(price: float, limit_pct: float, direction: str) -> float:
+    """The furthest an order may let the pool price move against it, starting from `price`."""
+    return price * (1.0 - limit_pct / 100.0 if direction == "unstake" else 1.0 + limit_pct / 100.0)
+
+
+def passes_limit(price: float, limit: float, direction: str) -> bool:
+    """Whether a pool price is past an order's limit. Ignores differences too small to be real."""
+    return price < limit * (1.0 - 1e-9) if direction == "unstake" else price > limit * (1.0 + 1e-9)
+
+
 def walk_pool(price: float, liquidity_tao: float, amounts_tao: list[float], direction: str) -> list[tuple[float, float]]:
     """
     (fill price, slippage percent) of each slice when nobody else trades in between.
@@ -29,11 +53,8 @@ def walk_pool(price: float, liquidity_tao: float, amounts_tao: list[float], dire
     traded = 0.0
     for amount in amounts_tao:
         slip = price_impact_pct(liquidity_tao + traded, amount)
-        moved = (1.0 + traded / liquidity_tao) ** 2
-        if direction == "unstake":
-            fills.append((price / moved * (1.0 - slip / 100.0), slip))
-        else:
-            fills.append((price * moved / (1.0 - slip / 100.0), slip))
+        met = price_after(price, liquidity_tao, traded, direction)
+        fills.append((met * (1.0 - slip / 100.0) if direction == "unstake" else met / (1.0 - slip / 100.0), slip))
         traded += amount
     return fills
 
@@ -64,6 +85,7 @@ def quote_trade(
     amount_tao: float,
     max_slippage_pct: float = 0.5,
     slices: Optional[int] = None,
+    price_limit_pct: Optional[float] = None,
 ) -> TradeQuote:
     """
     What an order costs and how many slices keep each one under the cap.
@@ -74,6 +96,9 @@ def quote_trade(
     amount = max(0.0, float(amount_tao))
     liq = max(1e-6, float(pool.liquidityTao))
 
+    if price_limit_pct:
+        # A slice moves the price twice its slippage. Keep that to half the limit, or none would ever fit under it.
+        max_slippage_pct = min(max_slippage_pct, price_limit_pct / 4.0)
     cap = max(0.01, float(max_slippage_pct)) / 100.0 / (1.0 + SLICE_MARGIN)
     cap = min(cap, 0.95)
     largest_slice = (liq * cap) / (1.0 - cap)
@@ -86,9 +111,10 @@ def quote_trade(
         count = max(MIN_TWAP_SLICES, math.ceil(amount / max(largest_slice, 1e-6)))
 
     slice_tao = amount / count if count > 0 else 0.0
-    cost_pct = price_impact_pct(liq, amount)
+    cost_tao = order_cost_tao(liq, amount)
+    cost_pct = cost_tao / amount * 100.0 if amount > 0 else 0.0
 
-    # Round-trip (entry + exit) slippage cost against annual net APY
+    # The cost of getting in and out again, against annual net APY
     round_trip_pct = cost_pct * 2.0
     effective_net_apy = None if pool.netApy is None else round(max(0.0, pool.netApy - round_trip_pct), 2)
     break_even_days = round(round_trip_pct / (pool.netApy / 365.0), 1) if pool.netApy else None
@@ -101,9 +127,9 @@ def quote_trade(
         slices=count,
         sliceTao=round(slice_tao, 4),
         costPct=round(cost_pct, 3),
-        costTao=round(slippage_tao(liq, amount), 4),
+        costTao=round(cost_tao, 4),
         slicePct=round(price_impact_pct(liq, slice_tao), 3),
-        roundTripSlippagePct=round(round_trip_pct, 3),
+        roundTripCostPct=round(round_trip_pct, 3),
         effectiveNetApy=effective_net_apy,
         breakEvenDays=break_even_days,
     )
@@ -122,7 +148,7 @@ def plan_rebalance(
             totalStakedTao=0.0,
             totalMoveTao=0.0,
             totalSlices=0,
-            estSlippageCostTao=0.0,
+            estCostTao=0.0,
             legs=[],
         )
 
@@ -132,7 +158,7 @@ def plan_rebalance(
             totalStakedTao=round(total_staked, 4),
             totalMoveTao=0.0,
             totalSlices=0,
-            estSlippageCostTao=0.0,
+            estCostTao=0.0,
             legs=[],
         )
 
@@ -179,13 +205,13 @@ def plan_rebalance(
             max_slippage_pct=max_slippage_pct,
         )
         leg_slices = q.slices
-        lost_tao = 0.0
+        lost_tao = move * SWAP_FEE  # A move pays the swap fee once, though it crosses two pools
         for nid, pool in ((from_nid, from_pool), (to_nid, to_pool)):
             liq = pool.liquidityTao if pool else 1000.0
             before = traded.get(nid, 0.0)
             lost_tao += slippage_tao(liq, before + move) - slippage_tao(liq, before)
             traded[nid] = before + move
-        est_slip = round(lost_tao / move * 100.0, 3)
+        est_cost_pct = round(lost_tao / move * 100.0, 3)
 
         legs.append(
             RebalanceLeg(
@@ -193,7 +219,7 @@ def plan_rebalance(
                 toNetuid=to_nid,
                 amountTao=round(move, 4),
                 slices=leg_slices,
-                estSlippagePct=est_slip,
+                estCostPct=est_cost_pct,
             )
         )
 
@@ -206,12 +232,12 @@ def plan_rebalance(
 
     total_move = round(sum(leg.amountTao for leg in legs), 4)
     total_slices = sum(leg.slices for leg in legs)
-    est_cost = round(sum(leg.amountTao * (leg.estSlippagePct / 100.0) for leg in legs), 4)
+    est_cost = round(sum(leg.amountTao * (leg.estCostPct / 100.0) for leg in legs), 4)
 
     return RebalancePlan(
         totalStakedTao=round(total_staked, 4),
         totalMoveTao=total_move,
         totalSlices=total_slices,
-        estSlippageCostTao=est_cost,
+        estCostTao=est_cost,
         legs=legs,
     )

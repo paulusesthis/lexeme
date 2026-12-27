@@ -5,17 +5,17 @@ import { PriceChart } from '../../../components/trade/PriceChart'
 import { Button } from '../../../components/ui/Button'
 import { Table, Td, Th, Tr } from '../../../components/ui/Table'
 import { cn } from '../../../lib/cn'
-import { blocksToMinutes, formatBlock, formatMinutes, formatTao } from '../../../lib/format'
-import { MAX_SLICES, priceMovePct, type TradeQuote } from '../../../lib/trade'
+import { blocksToMinutes, formatBlock, formatDuration, formatMinutes, formatTao } from '../../../lib/format'
+import { MAX_SLICES, priceImpactPct, priceMovePct, type TradeQuote } from '../../../lib/trade'
 import { formatImpact } from './schedule'
 import type { Order, Slice } from './types'
 
 const PAGE = 20
 
-type Props = { quote: TradeQuote; amountTao: number; liquidityTao: number; order: Order; slices: Slice[] }
+type Props = { quote: TradeQuote; amountTao: number; liquidityTao: number; order: Order; slices: Slice[]; goesNow: number }
 
 /** What the order being built will cost, how it moves the price, and how long it takes. */
-export function OrderOutcome({ quote, amountTao, liquidityTao, order, slices }: Props) {
+export function OrderOutcome({ quote, amountTao, liquidityTao, order, slices, goesNow }: Props) {
   const [open, setOpen] = useState(false)
   const [limit, setLimit] = useState(PAGE)
 
@@ -30,37 +30,52 @@ export function OrderOutcome({ quote, amountTao, liquidityTao, order, slices }: 
   }
 
   const sliced = quote.slices > 1
+  const waits = goesNow < quote.slices
+  const nowTao = goesNow * quote.sliceTao
+  const staking = order.side === 'stake'
+  const sign = staking ? '+' : '-'
   const lost = (
     <>
       <span className="whitespace-nowrap font-medium tabular-nums text-ink">{formatTao(quote.costTao)}</span> lost to slippage
+      and the swap fee
     </>
   )
   const facts = [
-    ['Slices', String(quote.slices)],
+    waits ? ['Slippage so far', formatImpact(priceImpactPct(liquidityTao, nowTao))] : ['Slices', String(quote.slices)],
     ['Each slice', formatTao(quote.sliceTao)],
     // The first slice goes out immediately, so one interval fewer than the slice count.
-    ['Takes about', sliced ? formatMinutes(blocksToMinutes((quote.slices - 1) * order.intervalBlocks)) : 'One block'],
-    ['Price moves', `${order.side === 'stake' ? '+' : '-'}${priceMovePct(liquidityTao, amountTao, order.side).toFixed(1)}%`],
+    [waits ? 'Sent within' : 'Takes about', goesNow > 1 ? formatMinutes(blocksToMinutes((goesNow - 1) * order.intervalBlocks)) : 'One block'],
+    ['Price moves', `${sign}${priceMovePct(liquidityTao, nowTao, order.side).toFixed(1)}%`],
   ]
 
   return (
     <div className="min-w-0">
-      {sliced ? (
+      {waits ? (
         <div className="grid grid-cols-2 divide-x divide-line">
-          <Slippage label="Whole order" pct={quote.costPct} className="pr-4 sm:pr-8">
+          <Figure label="Fits your limit now" value={formatTao(nowTao)} className="pr-4 sm:pr-8">
+            {goesNow} of {quote.slices} slices
+          </Figure>
+          <Figure label="Has to wait" value={formatTao(amountTao - nowTao)} className="pl-4 sm:pl-8">
+            {order.onExpiry === 'send' ? 'Sent anyway' : staking ? 'Kept in your wallet' : 'Kept staked'} after{' '}
+            {formatDuration(order.expireBlocks)}
+          </Figure>
+        </div>
+      ) : sliced ? (
+        <div className="grid grid-cols-2 divide-x divide-line">
+          <Loss label="Whole order" pct={quote.costPct} className="pr-4 sm:pr-8">
             {lost}
-          </Slippage>
-          <Slippage label="Each slice" pct={quote.slicePct} className="pl-4 sm:pl-8">
-            Under your {order.maxSlippagePct.toFixed(1)}% cap
-          </Slippage>
+          </Loss>
+          <Loss label="Each slice" pct={quote.slicePct} className="pl-4 sm:pl-8">
+            Slippage, under your {order.maxSlippagePct.toFixed(1)}% cap
+          </Loss>
         </div>
       ) : (
         <div className="flex flex-wrap items-end justify-between gap-x-10 gap-y-4">
-          <Slippage label="Whole order" pct={quote.costPct}>
+          <Loss label="Whole order" pct={quote.costPct}>
             {lost}
-          </Slippage>
+          </Loss>
           <p className="max-w-[34ch] text-pretty text-[15px] leading-relaxed text-muted">
-            Already under your {order.maxSlippagePct.toFixed(1)}% cap, so it goes out in one transaction.
+            Its slippage is already under your {order.maxSlippagePct.toFixed(1)}% cap, so it goes out in one transaction.
           </p>
         </div>
       )}
@@ -70,12 +85,16 @@ export function OrderOutcome({ quote, amountTao, liquidityTao, order, slices }: 
           liquidityTao={liquidityTao}
           amountTao={amountTao}
           slices={quote.slices}
+          goesNow={goesNow}
+          limitPct={order.priceLimit ? order.priceLimitPct : undefined}
           intervalBlocks={order.intervalBlocks}
           side={order.side}
           className="mt-4 h-[220px] sm:h-[280px]"
         />
         <p className="mt-5 text-pretty text-[13px] leading-relaxed text-faint">
-          Pool price if nobody else trades while the order runs. Other trades can make it cost more or less.
+          {waits
+            ? 'Pool price if nobody else trades. The rest goes out only if other trades bring the price back. Most prices do not come back within hours, so expect part of this order to stay unfilled.'
+            : 'Pool price if nobody else trades while the order runs. Other trades can make it cost more or less.'}
         </p>
       </div>
 
@@ -120,10 +139,10 @@ export function OrderOutcome({ quote, amountTao, liquidityTao, order, slices }: 
                       {formatTao(slice.amountTao)}
                     </Td>
                     <Td numeric className="h-11">
-                      {formatBlock(slice.block)}
+                      {slice.waits ? <span className="text-muted">Waits</span> : formatBlock(slice.block)}
                     </Td>
                     <Td numeric className="h-11">
-                      {formatImpact(slice.impactPct)}
+                      {slice.waits ? '—' : formatImpact(slice.impactPct)}
                     </Td>
                   </Tr>
                 ))}
@@ -141,13 +160,19 @@ export function OrderOutcome({ quote, amountTao, liquidityTao, order, slices }: 
   )
 }
 
-/** One slippage figure, large, with what it means below. */
-function Slippage({ label, pct, className, children }: { label: string; pct: number; className?: string; children: React.ReactNode }) {
+function Loss({ pct, ...rest }: Omit<FigureProps, 'value'> & { pct: number }) {
+  return <Figure value={formatImpact(pct)} {...rest} />
+}
+
+type FigureProps = { label: string; value: string; className?: string; children: React.ReactNode }
+
+/** One figure, large, with what it means below. */
+function Figure({ label, value, className, children }: FigureProps) {
   return (
     <div className={cn('min-w-0', className)}>
       <p className="text-sm text-muted">{label}</p>
       <p className="-ml-[0.05em] mt-2 text-[28px] font-semibold leading-none tracking-[-0.035em] text-ink sm:text-[60px]">
-        {formatImpact(pct)}
+        {value}
       </p>
       <p className="mt-3 text-sm text-muted">{children}</p>
     </div>

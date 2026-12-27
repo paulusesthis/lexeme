@@ -7,7 +7,7 @@ import { cn } from '../../../lib/cn'
 import type { Job, JobStatus } from '../../../data/mockData'
 
 import { AbortConfirm } from './AbortConfirm'
-import { averageSlippage, JobTitle, SliceMarks, statuses } from './JobSummary'
+import { averageSlippage, JobTitle, SliceMarks, statuses, statusLabel } from './JobSummary'
 import { SliceLog } from './SliceLog'
 
 type Props = {
@@ -25,7 +25,6 @@ export function JobRow({ job, open, onToggle, onStatusChange }: Props) {
   const slippage = average === null ? '—' : average < 0.005 ? '0.00%' : `-${average.toFixed(2)}%`
   // Each slice is measured from the price it met, so this is not the cost of the whole order.
   const measure = job.totalSlices > 1 ? 'slippage per slice' : 'slippage'
-  const status = statuses[job.status]
 
   const closeConfirm = () => {
     setConfirming(false)
@@ -55,7 +54,7 @@ export function JobRow({ job, open, onToggle, onStatusChange }: Props) {
               <JobTitle job={job} />
             </p>
             <p className="mt-1.5 flex flex-wrap gap-x-4 gap-y-0.5 text-[13px] text-muted">
-              <span className={status.text}>{status.label}</span>
+              <span className={statuses[job.status].text}>{statusLabel(job)}</span>
               <span className="tabular-nums">{job.label}</span>
               {job.createdAt && <span className="tabular-nums">{formatWhen(job.createdAt)}</span>}
             </p>
@@ -65,8 +64,14 @@ export function JobRow({ job, open, onToggle, onStatusChange }: Props) {
         <div>
           <SliceMarks job={job} />
           <p className="mt-2.5 text-[13px] tabular-nums text-muted">
-            {job.log.length} of {job.totalSlices} {job.totalSlices === 1 ? 'slice' : 'slices'}{' '}
-            {job.status === 'dry-run' ? 'simulated' : 'filled'}
+            {job.type === 'Validator' ? (
+              job.log.length === 0 ? 'Not moved yet' : job.status === 'dry-run' ? 'Simulated' : 'Moved'
+            ) : (
+              <>
+                {job.log.length} of {job.totalSlices} {job.totalSlices === 1 ? 'slice' : 'slices'}{' '}
+                {job.status === 'dry-run' ? 'simulated' : 'filled'}
+              </>
+            )}
             {average !== null && <span className="lg:hidden">, {slippage} {measure}</span>}
           </p>
         </div>

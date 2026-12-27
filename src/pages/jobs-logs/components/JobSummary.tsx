@@ -11,7 +11,11 @@ export const statuses: Record<JobStatus, { label: string; text: string; fill: st
   completed: { label: 'Completed', text: 'text-positive', fill: 'bg-positive' },
   'dry-run': { label: 'Dry run', text: 'text-muted', fill: 'bg-white/30' },
   aborted: { label: 'Aborted', text: 'text-negative', fill: 'bg-negative' },
+  expired: { label: 'Time ran out', text: 'text-ink', fill: 'bg-white/60' },
 }
+
+/** A job's status in words. A running job can also be waiting for its price. */
+export const statusLabel = (job: Job) => (job.waitingForPrice ? 'Waiting for price' : statuses[job.status].label)
 
 /** "Stake 12.00 TAO into SN64 Chutes" */
 export function JobTitle({ job }: { job: Job }) {
@@ -22,6 +26,13 @@ export function JobTitle({ job }: { job: Job }) {
     return (
       <>
         Rebalance {amount} across {job.netuids.length} subnets
+      </>
+    )
+  }
+  if (job.type === 'Validator') {
+    return (
+      <>
+        Move {amount} on {subnetLabel(getSubnet(first))} to {job.validatorName || 'another validator'}
       </>
     )
   }

@@ -15,7 +15,7 @@ const saved = new Map<string, { at: number; list: ValidatorResponse[] }>()
 const KEEP_MS = 5 * 60_000
 
 /** Who can be staked with on a subnet, recommended first. `list` is null if they could not be read. */
-function useValidators(netuid: number, network: NetworkId) {
+export function useValidators(netuid: number, network: NetworkId) {
   const key = `${network}:${netuid}`
   const fresh = saved.get(key)
   const [loaded, setLoaded] = useState<Loaded | null>(null)
@@ -40,7 +40,7 @@ function useValidators(netuid: number, network: NetworkId) {
   return fresh ? { loading: false, list: fresh.list } : { loading: true, list: null }
 }
 
-const shortKey = (hotkey: string) => `${hotkey.slice(0, 6)}…${hotkey.slice(-4)}`
+export const shortKey = (hotkey: string) => `${hotkey.slice(0, 6)}…${hotkey.slice(-4)}`
 
 type Props = {
   id: string
@@ -49,10 +49,12 @@ type Props = {
   /** The hotkey the user chose. Null leaves it to Lexeme. */
   value: string | null
   onChange: (hotkey: string | null) => void
+  /** Open the list in the page instead of over it, for use inside a dialog. */
+  inline?: boolean
 }
 
 /** Who the stake goes to. Starts on the recommended validator and says what each one pays. */
-export function ValidatorPicker({ id, netuid, network, value, onChange }: Props) {
+export function ValidatorPicker({ id, netuid, network, value, onChange, inline }: Props) {
   const { loading, list } = useValidators(netuid, network)
   const [open, setOpen] = useState(false)
   const box = useRef<HTMLDivElement>(null)
@@ -119,6 +121,7 @@ export function ValidatorPicker({ id, netuid, network, value, onChange }: Props)
         <ValidatorList
           list={list}
           selected={shown.hotkey}
+          inline={inline}
           onClose={() => {
             setOpen(false)
             trigger.current?.focus()
@@ -138,11 +141,13 @@ export function ValidatorPicker({ id, netuid, network, value, onChange }: Props)
 function ValidatorList({
   list,
   selected,
+  inline,
   onPick,
   onClose,
 }: {
   list: ValidatorResponse[]
   selected: string
+  inline?: boolean
   onPick: (validator: ValidatorResponse) => void
   onClose: () => void
 }) {
@@ -173,7 +178,10 @@ function ValidatorList({
   return (
     <div
       onChange={(event) => event.stopPropagation()}
-      className="absolute inset-x-0 top-full z-30 mt-1.5 overflow-hidden rounded-lg border border-line-strong bg-raised"
+      className={cn(
+        'mt-1.5 overflow-hidden rounded-lg border border-line-strong bg-raised',
+        !inline && 'absolute inset-x-0 top-full z-30'
+      )}
     >
       <div className="relative border-b border-line">
         <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" aria-hidden="true" />

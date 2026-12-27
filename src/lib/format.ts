@@ -49,6 +49,13 @@ export function formatPrice(price: number) {
 
 export const blocksToMinutes = (blocks: number) => (blocks * blockSeconds) / 60
 
+/** A round length of time given in blocks: 300 → "1 hour", 7200 → "24 hours", 21600 → "3 days" */
+export function formatDuration(blocks: number) {
+  const hours = blocksToMinutes(blocks) / 60
+  if (hours > 24) return `${Math.round(hours / 24)} days`
+  return `${Math.round(hours)} ${Math.round(hours) === 1 ? 'hour' : 'hours'}`
+}
+
 /** 45 → "45 min", 556 → "9 h 16 min", 2880 → "2 days" */
 export function formatMinutes(total: number) {
   const minutes = Math.round(total)

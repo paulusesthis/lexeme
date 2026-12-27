@@ -1,4 +1,4 @@
-import { quoteTrade } from '../../../lib/trade'
+import { quoteTrade, slippageTao } from '../../../lib/trade'
 import type { Subnet, TargetWeight } from '../../../data/mockData'
 
 export const DEFAULT_REBALANCE_SLIPPAGE_PCT = 0.5
@@ -19,6 +19,7 @@ export type PlanStep = {
   action: 'Unstake' | 'Stake'
   amountTao: number
   slices: number
+  /** Slippage, plus the swap fee on an unstake. A move pays that fee once, on the way out. */
   costTao: number
 }
 
@@ -82,7 +83,7 @@ export function buildPlan(rows: DriftRow[], totalStaked = 0, liveSubnets: Subnet
         action: driftPct > 0 ? 'Unstake' : 'Stake',
         amountTao,
         slices: quote.slices,
-        costTao: quote.costTao,
+        costTao: driftPct > 0 ? quote.costTao : slippageTao(liquidityTao, amountTao),
       }
     })
 }

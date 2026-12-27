@@ -147,7 +147,7 @@ export default function Rebalancer(props: Props) {
                   ) : (
                     <>
                       Costs about <span className="whitespace-nowrap tabular-nums text-ink">{formatTao(cost)}</span> in
-                      slippage. Each slice stays under {DEFAULT_REBALANCE_SLIPPAGE_PCT}%, and goes to the recommended validator on
+                      slippage and swap fees. Each slice stays under {DEFAULT_REBALANCE_SLIPPAGE_PCT}% slippage, and goes to the recommended validator on
                       its new subnet.
                     </>
                   )}

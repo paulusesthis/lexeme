@@ -4,7 +4,7 @@ import { AppShell } from '../../components/layout/AppShell'
 import { LoadingState } from '../../components/ui/LogoLoader'
 import { useTaoRoute } from '../../context/TaoRouteContext'
 import { roundDown, stakeableInSlices } from '../../lib/balance'
-import { quoteTrade } from '../../lib/trade'
+import { capUnderLimit, quoteTrade, slicesWithinLimit } from '../../lib/trade'
 import { exampleTrade, startingAmount, twapDefaults } from '../../data/mockData'
 import type { AppScreenProps } from '../../types/routes'
 import { OrderBuilder } from './components/OrderBuilder'
@@ -94,12 +94,13 @@ export default function TwapRouter(props: Props) {
 
   const amountTao = Math.max(0, Number(order.amount) || 0)
   const balanceTao = order.side === 'stake' ? wallet.freeTao : (wallet.stakedByNetuid[order.netuid] ?? 0)
-  const maxTao = order.side === 'stake' ? mostStakeable(order.netuid, order.maxSlippagePct) : roundDown(balanceTao)
-  const liquidityTao = getSubnet(order.netuid).liquidityTao
-  const quote = quoteTrade(liquidityTao, amountTao, {
-    maxSlippagePct: order.maxSlippagePct,
-  })
-  const slices = buildSchedule(quote, liquidityTao, order, status, currentBlock)
+  const priceLimitPct = order.priceLimit ? order.priceLimitPct : undefined
+  const sliceCap = capUnderLimit(order.maxSlippagePct, priceLimitPct)
+  const maxTao = order.side === 'stake' ? mostStakeable(order.netuid, sliceCap) : roundDown(balanceTao)
+  const { liquidityTao, alphaPrice } = getSubnet(order.netuid)
+  const quote = quoteTrade(liquidityTao, amountTao, { maxSlippagePct: sliceCap })
+  const goesNow = priceLimitPct ? slicesWithinLimit(quote, liquidityTao, priceLimitPct, order.side) : quote.slices
+  const slices = buildSchedule(quote, liquidityTao, order, status, currentBlock, goesNow)
 
   const runOrder = async (dryRun: boolean) => {
     // A second click before the first order is placed must not place another.
@@ -115,6 +116,7 @@ export default function TwapRouter(props: Props) {
       autoPause: order.autoPause,
       dryRun,
       hotkeySs58: order.side === 'stake' ? (order.validator ?? undefined) : undefined,
+      ...(priceLimitPct && { priceLimitPct, expireBlocks: order.expireBlocks, onExpiry: order.onExpiry }),
     })
     sending.current = false
     setPending(null)
@@ -137,6 +139,8 @@ export default function TwapRouter(props: Props) {
           balanceTao={balanceTao}
           maxTao={maxTao}
           sliceCount={quote.slices}
+          goesNow={goesNow}
+          alphaPrice={alphaPrice}
           status={status}
           pending={pending}
           network={network}
@@ -178,6 +182,7 @@ export default function TwapRouter(props: Props) {
               liquidityTao={liquidityTao}
               order={order}
               slices={slices}
+              goesNow={goesNow}
             />
           )}
         </div>
