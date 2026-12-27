@@ -147,17 +147,17 @@ We also sent the chain a trade that had to break its own price limit, without Le
 
 ### Do prices recover between slices?
 
-We recorded 1,100 mainnet blocks (3.7 hours) and followed the 267 trades that moved a pool's price by 0.3% or more.
+We recorded 3,117 mainnet blocks (10 hours, in two parts) and followed the 639 trades that moved a pool's price by 0.3% or more, across 65 subnets.
 
 | Time after the trade | Trades where the price had come at least 90% of the way back |
 | --- | --- |
-| 1 minute | 2% |
-| 2 minutes | 6% |
-| 1 hour | 25% |
+| 1 minute | 5% |
+| 2 minutes | 9% |
+| 1 hour | 27% |
 
-This is why Lexeme makes no claim that slicing saves money. It was a single quiet afternoon with no move above 5%, so it says little about very large trades.
+This is why Lexeme makes no claim that slicing saves money. It was a quiet holiday period and only one trade moved a price by more than 5%, so it says little about very large trades.
 
-We also replayed orders that cost 3% on their own over six hours of mainnet prices, with a 3% price limit. After three hours they were 48% filled on average, and 3% of them had finished.
+We also replayed orders that cost 3% on their own over the same 10 hours, with a 3% price limit. After three hours they were 48% filled on average, and 3% of them had finished.
 
 ### Automated tests
 
