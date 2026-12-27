@@ -449,6 +449,26 @@ def wallet_use(
     console.print(f"[bold green]Active wallet set to local coldkey '{match.name}'[/bold green] ({match.fullAddress})")
 
 
+@app.command("mcp")
+def mcp_server(
+    live_limit: Optional[float] = typer.Option(
+        None, "--live-limit", min=0.0001, help="Let the assistant place real orders, up to this much TAO in 24 hours"
+    ),
+    setup: bool = typer.Option(False, "--setup", help="Show how to connect an assistant, then exit"),
+):
+    """Let an AI assistant use Lexeme. It gets quotes and dry runs, and cannot trade unless you set a limit."""
+    try:
+        from .assistant import build_server, setup_text
+    except ImportError:
+        typer.echo("The assistant needs a package that is not installed yet. Run: pip install -e ./backend", err=True)
+        raise typer.Exit(1)
+    if setup or sys.stdin.isatty():  # Assistants start this themselves and talk to it through stdin.
+        typer.echo(setup_text(live_limit))
+        return
+    client, storage, engine = _make_engine()
+    build_server(client, storage, engine, live_limit).run("stdio")
+
+
 @app.command()
 def serve(
     host: str = typer.Option("127.0.0.1", "--host"),

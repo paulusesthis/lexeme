@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import time
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal, Optional
@@ -183,6 +185,36 @@ class Storage:
                 "INSERT INTO kv_state (key, value_json) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json",
                 (key, json.dumps(value)),
             )
+
+    def reserve_allowance(self, key: str, amount: float, limit: float, window: float) -> tuple[Optional[str], float]:
+        """
+        Count an amount against a limit that covers the last `window` seconds. Returns an ID for release_allowance
+        and what is then left, or None and what is left now if it does not fit.
+        """
+        now = time.time()
+        with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")  # Two assistants must not both be given the last of it.
+            row = conn.execute("SELECT value_json FROM kv_state WHERE key = ?", (key,)).fetchone()
+            used = {k: v for k, v in (json.loads(row["value_json"]) if row else {}).items() if v[0] > now - window}
+            left = limit - sum(v[1] for v in used.values())
+            if amount > left + 1e-9:
+                return None, round(max(0.0, left), 4)
+            entry = uuid.uuid4().hex
+            used[entry] = [now, amount]
+            conn.execute(
+                "INSERT INTO kv_state (key, value_json) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json",
+                (key, json.dumps(used)),
+            )
+        return entry, round(max(0.0, left - amount), 4)
+
+    def release_allowance(self, key: str, entry: str) -> None:
+        """Give back an amount that was not traded after all."""
+        with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute("SELECT value_json FROM kv_state WHERE key = ?", (key,)).fetchone()
+            used = json.loads(row["value_json"]) if row else {}
+            used.pop(entry, None)
+            conn.execute("UPDATE kv_state SET value_json = ? WHERE key = ?", (json.dumps(used), key))
 
     def _next_id(self, table: str, prefix: str, first: int) -> str:
         """Hand out IDs from a counter that never goes back, so deleting rows cannot cause a clash."""

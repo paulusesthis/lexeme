@@ -6,7 +6,7 @@
 
 ![The TWAP Router showing what a stake costs, its slices and how it moves the pool price](docs/images/twap.png)
 
-[Run it](#run-it-on-your-machine) | [How it works](#how-it-works) | [What has been tested](#what-has-been-tested) | [Command line](#command-line) | [Python SDK](#python-sdk) | [REST API](#rest-api) | [Security](#security) | [Limits](#limits-and-what-is-next)
+[Run it](#run-it-on-your-machine) | [How it works](#how-it-works) | [What has been tested](#what-has-been-tested) | [AI assistants](#ai-assistants) | [Command line](#command-line) | [Python SDK](#python-sdk) | [REST API](#rest-api) | [Security](#security) | [Limits](#limits-and-what-is-next)
 
 ## The problem
 
@@ -25,7 +25,7 @@ Tools for this exist, but in separate places. The chain itself can carry out sig
 | **Validator choice** | Recommends the validator that pays stakers best after its take, and lets you choose another. **Change validator** in Portfolio moves stake you already have, without unstaking it. |
 | **Portfolio and Jobs** | Your positions and what they earn, and every slice sent, with pause, resume and abort. |
 
-You can use it from the web terminal, the [command line](#command-line), [Python](#python-sdk) or a [REST API](#rest-api). They share the same wallet and jobs, so an order placed in one appears in the others.
+You can use it from the web terminal, an [AI assistant](#ai-assistants), the [command line](#command-line), [Python](#python-sdk) or a [REST API](#rest-api). They share the same wallet and jobs, so an order placed in one appears in the others.
 
 | Pool Explorer | Rebalancer |
 | --- | --- |
@@ -123,7 +123,7 @@ The trades and measurements below were made on 26 and 27 December 2026. Real tra
 
 ### Real orders on testnet
 
-13 orders of 0.17 to 0.81 TAO, 20 transactions, all signed and sent by Lexeme:
+15 orders of 0.17 to 0.81 TAO, 22 transactions, all signed and sent by Lexeme:
 
 | Tested | What happened |
 | --- | --- |
@@ -134,6 +134,7 @@ The trades and measurements below were made on 26 and 27 December 2026. Real tra
 | **Stop-loss, take-profit and limit stake** | Each one traded once its target was met. Targets were set close to the market price so they would trigger. A stop-loss and a limit stake with targets 10% away kept waiting. |
 | **Rebalance** | Moved stake from one subnet to another, then back. |
 | **Change validator** | Moved all the stake on a subnet to another validator, then back. |
+| **Orders from an assistant** | A program using the same protocol as AI apps placed a stake and an unstake. A third order, over its limit, was refused. |
 
 We also sent the chain a trade that had to break its own price limit, without Lexeme's check in the way. The chain refused it and nothing was traded.
 
@@ -160,18 +161,42 @@ We also replayed orders that cost 3% on their own over six hours of mainnet pric
 
 ### Automated tests
 
-148 backend tests run against a simulated chain, so they need no wallet or network. GitHub runs them on every push, along with the type check and build of the web terminal. They cover:
+161 backend tests run against a simulated chain, so they need no wallet or network. GitHub runs them on every push, along with the type check and build of the web terminal. They cover:
 
 - **Orders:** slicing, slippage caps, price limits, rebalancing, and pause, resume and abort.
 - **Failures:** a lost connection, a restart in the middle of a slice, and two orders on the same subnet.
 - **Validators:** seven-day returns, missing history, validators that stop paying, and changing validator.
-- **Safety:** key encryption, the mainnet lock, API tokens, and separate sandboxes for demo visitors.
+- **Safety:** key encryption, the mainnet lock, API tokens, what an AI assistant may do, and separate sandboxes for demo visitors.
 
 [Development](#development) shows how to run them.
 
 ### Not tested yet
 
 Live trades on mainnet, and very large orders.
+
+## AI assistants
+
+Claude, Cursor and other apps that support the [Model Context Protocol](https://modelcontextprotocol.io) can use Lexeme for you. Ask in plain words:
+
+- *What would it cost to stake 200 TAO in SN64?*
+- *Who should I stake with on SN1, and how steadily have they paid?*
+- *Plan a rebalance to 60% SN27 and 40% SN64 on testnet.*
+
+Turn on the [`lexeme` command](#command-line), then run this. It prints what to paste into your app:
+
+```bash
+lexeme mcp --setup
+```
+
+**It cannot trade unless you let it.** By default an assistant gets live prices, costs, validators, your balances and dry runs. To let it place orders, set the most TAO it may trade in 24 hours, buying and selling together:
+
+```bash
+lexeme mcp --setup --live-limit 5
+```
+
+It can then stake, unstake, set price targets and stop orders with your active wallet. The limit covers all chats together. It counts orders that were stopped too, and the assistant cannot raise it. Mainnet stays locked unless you also [allow it](#settings). As always, Lexeme must be running for orders to be sent.
+
+The assistant never sees your key, passphrase or wallet address. It does see your balances and orders, and so does the company that runs it.
 
 ## Command line
 
@@ -275,9 +300,9 @@ To host the web terminal separately from the API, build it with `VITE_API_URL` s
 - **APY looks back, not ahead.** It is the last 7 days as a yearly rate, in Alpha. It does not include changes in the Alpha price, and the next week can differ.
 - **No mainnet trading in the web terminal yet.** It needs a clear confirmation step and hardware wallet support first.
 
-**Next: a stop-loss that works while your machine is off.** Bittensor can carry out an order you signed earlier, but it does not watch the price, so somebody has to submit the order at the right moment. We tried this on testnet with a second account that never had the wallet's key. It could submit the signed stop-loss exactly once. The chain refused the same order when it was sent too early, changed, cancelled or repeated. This is not in Lexeme yet.
+**A stop-loss that works while your machine is off** is possible, but not built. Bittensor can carry out an order you signed earlier, but it does not watch the price, so somebody has to submit the order at the right moment. We tried this on testnet with a second account that never had the wallet's key. It could submit the signed stop-loss exactly once. The chain refused the same order when it was sent too early, changed, cancelled or repeated. It would need a service that is always online.
 
-**After that:** webhook and Telegram messages when an order fills, pauses or triggers.
+**Next:** webhook and Telegram messages when an order fills, pauses or triggers.
 
 ## Development
 
@@ -294,6 +319,7 @@ npm run typecheck
 | `backend/taoroute/subtensor_client.py` | Chain reads, validator ranking and signing |
 | `backend/taoroute/keystore.py` | Key encryption |
 | `backend/taoroute/api.py`, `cli.py`, `sdk.py` | REST API, command line and Python SDK |
+| `backend/taoroute/assistant.py` | What AI assistants can use |
 | `backend/tests/` | Backend tests |
 | `src/pages/`, `src/components/` | Web terminal (React, TypeScript, Tailwind) |
 
