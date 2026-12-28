@@ -37,7 +37,7 @@
 
 ## The problem
 
-Every Bittensor subnet has its own pool of TAO and Alpha. A large stake or unstake moves that pool's price against you, and most pools are small. On 27 December 2026, staking 500 TAO on mainnet would have lost 12.6 TAO to slippage and the swap fee in SN1, and more than 25 TAO in 99 of the 139 open subnets.
+Since the Dynamic TAO (dTAO) upgrade in February 2025, every Bittensor subnet has its own token, called Alpha, and its own pool of TAO and Alpha. Staking on a subnet now means buying its Alpha, and unstaking means selling it. A large stake or unstake moves that pool's price against you, and most pools are small. On 27 December 2026, staking 500 TAO on mainnet would have lost 12.6 TAO to slippage and the swap fee in SN1, and more than 25 TAO in 99 of the 139 open subnets.
 
 Tools for this exist, but in separate places. The chain itself can carry out signed limit, take-profit and stop-loss orders, which wallets such as [TAO.com](https://www.tao.com) offer. Lexeme puts price targets, slicing, rebalancing and validator choice in one open-source tool that you run yourself and can script. You do not give a service your key or permission to trade for you.
 
