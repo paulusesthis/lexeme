@@ -1,12 +1,38 @@
-# Lexeme
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.svg">
+    <img src="docs/images/logo-light.svg" alt="Lexeme" width="260">
+  </picture>
+</p>
+
+<h3 align="center">A better way to stake TAO.</h3>
+
+<p align="center">
+  <a href="https://uselexeme.vercel.app"><b>Live demo</b></a> ·
+  <a href="https://www.youtube.com/watch?v=8Z8XBwhbezM"><b>Demo video</b></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/paulusesthis/lexeme/actions/workflows/ci.yml"><img src="https://github.com/paulusesthis/lexeme/actions/workflows/ci.yml/badge.svg" alt="Tests"></a>
+</p>
+
+<p align="center">
+  <a href="https://uselexeme.vercel.app"><img src="docs/images/banner.png" alt="The TWAP Router showing what a 500 TAO stake costs and its six slices, in front of a TAO coin cut into slices"></a>
+</p>
 
 **Stake, unstake and rebalance on Bittensor subnets, and know the cost before you send anything.** Lexeme splits a large trade into slices that each stay under a slippage cap you set, watches prices for you, and signs on your own machine with your own coldkey.
 
-**[Live demo](https://uselexeme.vercel.app)** (nothing to install) | **[Demo video](https://www.youtube.com/watch?v=zEtrPc94vmQ)** | [![Tests](https://github.com/paulusesthis/lexeme/actions/workflows/ci.yml/badge.svg)](https://github.com/paulusesthis/lexeme/actions/workflows/ci.yml)
-
-![The TWAP Router showing what a stake costs, its slices and how it moves the pool price](docs/images/twap.png)
-
-[Run it](#run-it-on-your-machine) | [How it works](#how-it-works) | [What has been tested](#what-has-been-tested) | [AI assistants](#ai-assistants) | [Command line](#command-line) | [Python SDK](#python-sdk) | [REST API](#rest-api) | [Security](#security) | [Limits](#limits-and-what-is-next)
+<p align="center">
+  <a href="#run-it-on-your-machine">Run it</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#what-has-been-tested">What has been tested</a> ·
+  <a href="#ai-assistants">AI assistants</a> ·
+  <a href="#command-line">Command line</a> ·
+  <a href="#python-sdk">Python SDK</a> ·
+  <a href="#rest-api">REST API</a> ·
+  <a href="#security">Security</a> ·
+  <a href="#limits-and-what-is-next">Limits</a>
+</p>
 
 ## The problem
 

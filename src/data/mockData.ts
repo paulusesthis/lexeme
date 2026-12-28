@@ -96,7 +96,7 @@ export function startingAmount(chosenTao?: number) {
 
 /** Placeholder until the repository is public. */
 export const githubUrl = 'https://github.com/paulusesthis/lexeme'
-export const demoVideoUrl = 'https://www.youtube.com/watch?v=zEtrPc94vmQ'
+export const demoVideoUrl = 'https://www.youtube.com/watch?v=8Z8XBwhbezM'
 
 export type InstallTarget = 'cli' | 'sdk'
 
