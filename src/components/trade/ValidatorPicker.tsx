@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useId, useRef, useState } from 'react'
+import React, { useEffect, useId, useRef, useState } from 'react'
 import { ChevronDown, Search } from 'lucide-react'
 
 import { api, type ValidatorResponse } from '../../lib/api'
@@ -58,10 +58,12 @@ type Props = {
   onChange: (hotkey: string | null) => void
   /** Open the list in the page instead of over it, for use inside a dialog. */
   inline?: boolean
+  /** The validator the stake is with now, when moving it. Listed to compare with, but not a choice. */
+  current?: string
 }
 
 /** Who the stake goes to. Starts on the recommended validator and says what each one pays. */
-export function ValidatorPicker({ id, netuid, network, value, onChange, inline }: Props) {
+export function ValidatorPicker({ id, netuid, network, value, onChange, inline, current }: Props) {
   const { loading, list } = useValidators(netuid, network)
   const [open, setOpen] = useState(false)
   const box = useRef<HTMLDivElement>(null)
@@ -106,7 +108,8 @@ export function ValidatorPicker({ id, netuid, network, value, onChange, inline }
     )
   }
 
-  const shown = list.find((v) => v.hotkey === value) ?? list[0]
+  const picked = list.find((v) => v.hotkey === value) ?? list[0]
+  const shown = picked.hotkey === current ? null : picked // Already with the recommended one, so nothing is suggested
   return (
     <div ref={box} className="relative">
       <button
@@ -118,16 +121,23 @@ export function ValidatorPicker({ id, netuid, network, value, onChange, inline }
         onClick={() => setOpen(!open)}
         className="flex h-10 w-full items-center gap-3 rounded-lg border border-line bg-raised px-3 text-left text-sm font-medium text-ink transition-[border-color] duration-150 ease-out hover:border-line-strong"
       >
-        <span className="min-w-0 truncate">{shown.name || shortKey(shown.hotkey)}</span>
-        <span className="ml-auto shrink-0 text-[13px] font-normal tabular-nums text-muted">
-          {formatPct(shown.netApy)} net APY
-        </span>
+        {shown ? (
+          <>
+            <span className="min-w-0 truncate">{shown.name || shortKey(shown.hotkey)}</span>
+            <span className="ml-auto shrink-0 text-[13px] font-normal tabular-nums text-muted">
+              {formatPct(shown.netApy)} net APY
+            </span>
+          </>
+        ) : (
+          <span className="mr-auto font-normal text-muted">Choose another validator</span>
+        )}
         <ChevronDown className="size-4 shrink-0 text-muted" aria-hidden="true" />
       </button>
       {open && (
         <ValidatorList
           list={list}
-          selected={shown.hotkey}
+          selected={shown?.hotkey}
+          current={current}
           inline={inline}
           onClose={() => {
             setOpen(false)
@@ -148,12 +158,14 @@ export function ValidatorPicker({ id, netuid, network, value, onChange, inline }
 function ValidatorList({
   list,
   selected,
+  current: currentHotkey,
   inline,
   onPick,
   onClose,
 }: {
   list: ValidatorResponse[]
-  selected: string
+  selected?: string
+  current?: string
   inline?: boolean
   onPick: (validator: ValidatorResponse) => void
   onClose: () => void
@@ -164,23 +176,26 @@ function ValidatorList({
   const items = useRef<HTMLUListElement>(null)
   const words = query.toLowerCase().split(/\s+/)
   const found = list.filter((v) => words.every((word) => `${v.name} ${v.hotkey}`.toLowerCase().includes(word)))
-  const current = Math.min(active, Math.max(0, found.length - 1))
+  const isCurrent = (v: ValidatorResponse) => v.hotkey === currentHotkey
+  /** The nearest row from here that can be picked, or `from` if there is none that way. */
+  const nextFrom = (index: number, step: number, from: number) => {
+    while (found[index] && isCurrent(found[index])) index += step
+    return found[index] ? index : from
+  }
+  const current = nextFrom(Math.min(active, Math.max(0, found.length - 1)), 1, -1)
 
   useEffect(() => {
     items.current?.querySelector('[data-active]')?.scrollIntoView({ block: 'nearest' })
   }, [current, query])
 
-  const onKeyDown = useCallback(
-    (event: React.KeyboardEvent) => {
-      const step = { ArrowDown: 1, ArrowUp: -1 }[event.key]
-      if (step) setActive(Math.min(found.length - 1, Math.max(0, current + step)))
-      else if (event.key === 'Enter') found[current] && onPick(found[current])
-      else if (event.key === 'Escape') onClose()
-      else return
-      event.preventDefault()
-    },
-    [current, found, onClose, onPick]
-  )
+  const onKeyDown = (event: React.KeyboardEvent) => {
+    const step = { ArrowDown: 1, ArrowUp: -1 }[event.key]
+    if (step) setActive(nextFrom(current + step, step, current))
+    else if (event.key === 'Enter') found[current] && onPick(found[current])
+    else if (event.key === 'Escape') onClose()
+    else return
+    event.preventDefault()
+  }
 
   return (
     <div
@@ -217,15 +232,24 @@ function ValidatorList({
             id={`${id}-${v.hotkey}`}
             role="option"
             aria-selected={v.hotkey === selected}
+            aria-disabled={isCurrent(v) || undefined}
             data-active={i === current ? '' : undefined}
-            onClick={() => onPick(v)}
-            onPointerMove={() => i !== current && setActive(i)}
-            className={cn('flex cursor-pointer items-center justify-between gap-4 px-3 py-2', i === current && 'bg-control')}
+            onClick={() => !isCurrent(v) && onPick(v)}
+            onPointerMove={() => i !== current && !isCurrent(v) && setActive(i)}
+            className={cn(
+              'flex items-center justify-between gap-4 px-3 py-2',
+              isCurrent(v) ? 'cursor-default opacity-55' : 'cursor-pointer',
+              i === current && 'bg-control'
+            )}
           >
             <span className="min-w-0">
               <span className="flex items-baseline gap-2 text-sm">
                 <span className="truncate font-medium text-ink">{v.name || 'No name'}</span>
-                {v.recommended && <span className="shrink-0 text-[12px] text-accent-soft">Recommended</span>}
+                {isCurrent(v) ? (
+                  <span className="shrink-0 text-[12px] text-ink">Current</span>
+                ) : (
+                  v.recommended && <span className="shrink-0 text-[12px] text-accent-soft">Recommended</span>
+                )}
               </span>
               {/* Names are self-chosen, so the hotkey is always here to check. */}
               <span className="mt-0.5 block text-[12px] tabular-nums text-faint" title={v.hotkey}>
@@ -236,7 +260,7 @@ function ValidatorList({
             <span className="shrink-0 text-right text-[13px] tabular-nums">
               <span className="text-ink">{formatPct(v.netApy)}</span>
               <span className="mt-0.5 block text-[12px] text-faint">
-                {v.sharePct < 0.1 ? 'under 0.1' : v.sharePct.toFixed(1)}% of stake
+                {v.sharePct < 0.1 ? 'under 0.1' : v.sharePct.toFixed(1)}% share
               </span>
             </span>
           </li>
@@ -244,8 +268,8 @@ function ValidatorList({
       </ul>
       {found.length === 0 && <p className="px-3 pb-4 pt-2 text-sm text-muted">No validator matches “{query.trim()}”.</p>}
       <p className="border-t border-line px-3 py-2.5 text-pretty text-[12px] leading-[1.45] text-faint">
-        Largest stake first, after the recommended one. Net APY is what stakers earned over the last 7 days, after the
-        validator’s take, as a yearly rate. It changes over time.
+        Share is how much of this subnet’s stake is with them. Net APY is what stakers earned over the last 7 days,
+        after the validator’s take, as a yearly rate.
       </p>
     </div>
   )

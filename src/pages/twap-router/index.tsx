@@ -5,7 +5,7 @@ import { LoadingState } from '../../components/ui/LogoLoader'
 import { useTaoRoute } from '../../context/TaoRouteContext'
 import { roundDown, stakeableInSlices } from '../../lib/balance'
 import { capUnderLimit, quoteTrade, slicesWithinLimit } from '../../lib/trade'
-import { exampleTrade, startingAmount, twapDefaults } from '../../data/mockData'
+import { confirmBlocks, exampleTrade, startingAmount, twapDefaults } from '../../data/mockData'
 import type { AppScreenProps } from '../../types/routes'
 import { OrderBuilder } from './components/OrderBuilder'
 import { OrderOutcome } from './components/OrderOutcome'
@@ -100,7 +100,9 @@ export default function TwapRouter(props: Props) {
   const { liquidityTao, alphaPrice } = getSubnet(order.netuid)
   const quote = quoteTrade(liquidityTao, amountTao, { maxSlippagePct: sliceCap })
   const goesNow = priceLimitPct ? slicesWithinLimit(quote, liquidityTao, priceLimitPct, order.side) : quote.slices
-  const slices = buildSchedule(quote, liquidityTao, order, status, currentBlock, goesNow)
+  // As the slices will really land. The sandbox fills at once, but the chain needs a moment to confirm each one.
+  const paced = wallet.mode === 'local' ? { ...order, intervalBlocks: order.intervalBlocks + confirmBlocks } : order
+  const slices = buildSchedule(quote, liquidityTao, paced, status, currentBlock, goesNow)
 
   const runOrder = async (dryRun: boolean) => {
     // A second click before the first order is placed must not place another.
@@ -180,7 +182,7 @@ export default function TwapRouter(props: Props) {
               quote={quote}
               amountTao={amountTao}
               liquidityTao={liquidityTao}
-              order={order}
+              order={paced}
               slices={slices}
               goesNow={goesNow}
             />

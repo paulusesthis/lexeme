@@ -57,6 +57,8 @@ export const currentBlock = 4812940
 
 /** Subtensor block time, in seconds. */
 export const blockSeconds = 12
+/** How much later than asked a real slice lands, while the chain confirms it. Measured on testnet, 2026-12-28. */
+export const confirmBlocks = 1
 
 /** Order Builder starting values; subnet, amount and slippage come from exampleTrade. */
 export const twapDefaults = {

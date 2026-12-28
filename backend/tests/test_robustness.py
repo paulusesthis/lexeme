@@ -102,6 +102,22 @@ def test_stopping_waits_for_the_slice_being_sent(engine, local, storage, monkeyp
     assert len(saved.log) == 1 and saved.inFlight == 0 and saved.status == "running"
 
 
+def test_a_real_slice_is_sent_a_block_ahead_so_it_lands_on_time(engine, local, storage, monkeypatch):
+    sent = []
+
+    async def execute(**k):
+        sent.append(local.block)
+        return "0xabc", local.block + 1  # The soonest the chain can take it
+
+    monkeypatch.setattr(local, "execute_stake_slice", execute)
+    job = run(engine.submit_twap(order(slices=3, intervalBlocks=5)))
+    start = local.block
+    for local.block in range(start, start + 12):
+        run(engine._tick_jobs())
+    assert [at - start for at in sent] == [0, 5, 10]
+    assert [s.block - start for s in storage.get_job(job.id).log] == [1, 6, 11]
+
+
 def test_the_first_slice_does_not_wait_for_the_next_check(engine, chain, storage):
     async def scenario():
         engine.start()

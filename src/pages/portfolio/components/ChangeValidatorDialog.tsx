@@ -70,9 +70,11 @@ function Form({ netuid, onClose, onViewJobs }: Props & { netuid: number }) {
   }, [netuid, network])
 
   const origin = held?.find(({ hotkey }) => hotkey === from) ?? held?.[0]
-  const target = list?.find(({ hotkey }) => hotkey === to) ?? list?.[0]
-  const same = Boolean(origin && target && origin.hotkey === target.hotkey)
-  const paysLess = Boolean(origin && target && !same && (target.netApy ?? 0) < (origin.netApy ?? 0))
+  // The recommended validator unless another is chosen. None if the stake is already there.
+  const wanted = list?.find(({ hotkey }) => hotkey === to) ?? list?.[0]
+  const target = wanted && wanted.hotkey !== origin?.hotkey ? wanted : null
+  const onlyOne = list?.length === 1 && !target
+  const paysLess = Boolean(origin && target && (target.netApy ?? 0) < (origin.netApy ?? 0))
 
   const send = async () => {
     if (!origin || !target) return
@@ -144,26 +146,37 @@ function Form({ netuid, onClose, onViewJobs }: Props & { netuid: number }) {
                   holding={holding}
                   choice={held.length > 1}
                   checked={holding === origin}
-                  onChoose={() => setFrom(holding.hotkey)}
+                  onChoose={() => {
+                    setFrom(holding.hotkey)
+                    if (holding.hotkey === to) setTo(null)
+                  }}
                 />
               ))}
             </div>
           </fieldset>
 
-          <div className="mt-5">
-            <label htmlFor="change-validator-to" className="mb-2 block text-[13px] text-muted">
-              To
-            </label>
-            <ValidatorPicker id="change-validator-to" inline netuid={netuid} network={network} value={to} onChange={setTo} />
-          </div>
+          {!onlyOne && (
+            <div className="mt-5">
+              <label htmlFor="change-validator-to" className="mb-2 block text-[13px] text-muted">
+                To
+              </label>
+              <ValidatorPicker
+                id="change-validator-to"
+                inline
+                netuid={netuid}
+                network={network}
+                value={to}
+                onChange={setTo}
+                current={origin.hotkey}
+              />
+            </div>
+          )}
 
           <p className="mt-5 text-pretty text-sm leading-relaxed text-muted" aria-live="polite">
-            {same ? (
-              to === null ? (
-                'Your stake is already with the validator Lexeme recommends.'
-              ) : (
-                'Your stake is already with this validator.'
-              )
+            {onlyOne ? (
+              'This is the only validator paying stakers on this subnet, so there is nobody to move to.'
+            ) : !target ? (
+              'Your stake is already with the validator Lexeme recommends.'
             ) : (
               <>
                 All of it moves without being unstaked, so there is no slippage and no swap fee. The network fee is about{' '}
@@ -182,7 +195,7 @@ function Form({ netuid, onClose, onViewJobs }: Props & { netuid: number }) {
             variant="primary"
             className="mt-5 h-10 w-full"
             busy={state === 'sending' && (dryRun ? 'Simulating' : 'Sending')}
-            disabled={same || !target}
+            disabled={!target}
             onClick={() => void send()}
           >
             {dryRun ? 'Dry run' : 'Change validator'}

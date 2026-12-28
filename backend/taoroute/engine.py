@@ -193,7 +193,9 @@ class ExecutionEngine:
                 self._stop_job(job, "expired")
                 return
             limit = None  # Time is up, so the rest goes out at whatever the price is.
-        if job.log and block < job.log[-1].block + job.intervalBlocks:
+        # A real transaction lands in the next block at the earliest, so send it one block ahead. It can never land early.
+        ahead = 1 if self._is_real(job.dryRun, wallet_key) else 0
+        if job.log and block < job.log[-1].block + job.intervalBlocks - ahead:
             return
         attempts, retry_at = self._retries.get(job.id, (0, 0))
         if block < retry_at:

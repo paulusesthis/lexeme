@@ -195,7 +195,7 @@ We also replayed orders that cost 3% on their own over the same 10 hours, with a
 
 ### Automated tests
 
-173 backend tests run against a simulated chain, so they need no wallet or network. GitHub runs them on every push, along with the type check and build of the web terminal. They cover:
+174 backend tests run against a simulated chain, so they need no wallet or network. GitHub runs them on every push, along with the type check and build of the web terminal. They cover:
 
 - **Orders:** slicing, slippage caps, price limits, rebalancing, and pause, resume and abort.
 - **Failures:** a lost connection, a restart in the middle of a slice, and two orders on the same subnet.
