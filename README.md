@@ -2,7 +2,7 @@
 
 **Stake, unstake and rebalance on Bittensor subnets, and know the cost before you send anything.** Lexeme splits a large trade into slices that each stay under a slippage cap you set, watches prices for you, and signs on your own machine with your own coldkey.
 
-**[Live demo](https://uselexeme.vercel.app)** (nothing to install) | **[Demo video](https://www.youtube.com/watch?v=LNZxBYias_c)** | [![Tests](https://github.com/paulusesthis/lexeme/actions/workflows/ci.yml/badge.svg)](https://github.com/paulusesthis/lexeme/actions/workflows/ci.yml)
+**[Live demo](https://uselexeme.vercel.app)** (nothing to install) | **[Demo video](https://www.youtube.com/watch?v=zEtrPc94vmQ)** | [![Tests](https://github.com/paulusesthis/lexeme/actions/workflows/ci.yml/badge.svg)](https://github.com/paulusesthis/lexeme/actions/workflows/ci.yml)
 
 ![The TWAP Router showing what a stake costs, its slices and how it moves the pool price](docs/images/twap.png)
 
@@ -84,6 +84,14 @@ npm run dev
 ## How it works
 
 ![Orders from the web terminal, CLI and SDK go to a local job store. A daemon checks, signs and sends each slice to Bittensor](docs/images/architecture.svg)
+
+### Where the data comes from
+
+![Lexeme reads the Bittensor chain through public mainnet, archive and testnet nodes, then works out prices, costs and returns on your machine](docs/images/data-sources.svg)
+
+Lexeme reads pools, stake and validators straight from the Bittensor chain, through the public nodes run by the OpenTensor Foundation. There is no API key, account or third-party data service behind the numbers: it works out prices, costs and APY itself from the raw chain data.
+
+Anything from the past, such as the 24-hour change and a week of validator returns, comes from an archive node, because the normal mainnet node does not keep old data. The public nodes are shared, so Lexeme asks for many values at once and keeps slower figures for 10 to 30 minutes. You can use [your own nodes](#settings) instead.
 
 ### Working out the cost
 
@@ -288,6 +296,7 @@ Set these as environment variables before starting Lexeme. All are optional.
 | `LEXEME_ALLOWED_ORIGINS`, `LEXEME_ALLOWED_HOSTS` | Extra addresses the API accepts, separated by commas. |
 | `LEXEME_PUBLIC_DEMO=1` | Runs a public, sandbox-only API, as the live demo does. |
 | `TAOROUTE_FINNEY_WS`, `TAOROUTE_TESTNET_WS` | Use your own Subtensor node. |
+| `TAOROUTE_FINNEY_ARCHIVE_WS`, `TAOROUTE_TESTNET_ARCHIVE_WS` | Use your own node for older data. On mainnet it must be an archive node. On testnet it defaults to the node above. |
 | `TAOROUTE_DATA_DIR` | Where orders and the API token are kept. Defaults to `backend/data`. |
 
 To host the web terminal separately from the API, build it with `VITE_API_URL` set to the API's address.

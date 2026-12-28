@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 460" width="1200" height="460" role="img" aria-labelledby="title desc">
+  <title id="title">Where Lexeme's data comes from</title>
+  <desc id="desc">Lexeme reads the Bittensor chain through three public nodes that need no API key. The mainnet node gives pools, stake and blocks. The mainnet archive node gives older prices and payouts. The testnet node gives both. On your machine, Lexeme reads the raw numbers, works out prices, costs and APY, and keeps a short-lived copy. You see prices and pools, slippage and fees, the 24-hour change, and validator returns.</desc>
+  <defs>
+    <marker id="tip" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M1 1 7 4 1 7" fill="none" stroke="#8a8a93" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+    </marker>
+    <style>
+      text { font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; fill: #9a9aa3; font-size: 15px }
+      .name { fill: #ffffff; font-size: 17px; font-weight: 600 }
+      .head { fill: #ffffff; font-size: 21px; font-weight: 600; letter-spacing: -0.3px }
+      .step { fill: #ffffff; font-size: 16px }
+      .mid { text-anchor: middle }
+      .end { text-anchor: end }
+      .box { fill: #0e0e10; stroke: #34343a }
+      .line { fill: none; stroke: #6b6b74; stroke-width: 1.5; marker-end: url(#tip) }
+    </style>
+  </defs>
+
+  <rect width="1200" height="460" rx="14" fill="#050505" />
+
+  <!-- Public nodes -->
+  <text class="head" x="32" y="74">Bittensor</text>
+  <text class="end" x="352" y="74">Public nodes, no API key</text>
+
+  <rect class="box" x="32" y="112" width="320" height="80" rx="8" />
+  <text class="name" x="52" y="146">Mainnet</text>
+  <text x="52" y="170">entrypoint-finney.opentensor.ai</text>
+
+  <rect class="box" x="32" y="220" width="320" height="80" rx="8" />
+  <text class="name" x="52" y="254">Mainnet archive</text>
+  <text x="52" y="278">archive.chain.opentensor.ai</text>
+
+  <rect class="box" x="32" y="328" width="320" height="80" rx="8" />
+  <text class="name" x="52" y="362">Testnet</text>
+  <text x="52" y="386">test.finney.opentensor.ai</text>
+
+  <!-- Your machine -->
+  <rect x="572" y="32" width="596" height="396" rx="12" fill="none" stroke="#ffffff" stroke-opacity="0.4" stroke-width="1.5" />
+  <text class="head" x="600" y="74">Your machine</text>
+
+  <rect class="box" x="600" y="112" width="284" height="296" rx="8" />
+  <text class="name" x="622" y="146">Lexeme</text>
+  <path d="M628 206V346" stroke="#34343a" stroke-width="1.5" />
+  <g fill="#0e0e10" stroke="#8a8a93" stroke-width="1.5">
+    <circle cx="628" cy="206" r="4.5" />
+    <circle cx="628" cy="276" r="4.5" />
+    <circle cx="628" cy="346" r="4.5" />
+  </g>
+  <text class="step" x="648" y="211">Reads the raw numbers</text>
+  <text class="step" x="648" y="281">Works out prices and costs</text>
+  <text class="step" x="648" y="351">Keeps a short-lived copy</text>
+
+  <rect class="box" x="952" y="112" width="188" height="296" rx="8" />
+  <text class="name" x="972" y="146">What you see</text>
+  <text class="step" x="972" y="201">Prices and pools</text>
+  <text class="step" x="972" y="251">Slippage and fees</text>
+  <text class="step" x="972" y="301">24-hour change</text>
+  <text class="step" x="972" y="351">Validator returns</text>
+
+  <!-- Reads -->
+  <path class="line" d="M352 152H594" />
+  <text class="mid" x="462" y="140">Pools, stake and blocks</text>
+  <path class="line" d="M352 260H594" />
+  <text class="mid" x="462" y="248">Older prices and payouts</text>
+  <path class="line" d="M352 368H594" />
+  <text class="mid" x="462" y="356">Both, from one node</text>
+  <path class="line" d="M884 260H946" />
+</svg>

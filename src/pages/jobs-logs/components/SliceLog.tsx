@@ -222,7 +222,7 @@ function costLine(job: Job) {
   const filled = job.log.reduce((sum, slice) => sum + slice.amountTao, 0)
   const lost = Math.abs((job.costPct / 100) * filled)
   const result = job.costPct < 0 ? 'came out ahead by' : 'cost'
-  return ` In all, the order ${job.status === 'running' || job.status === 'paused' ? 'has so far ' : ''}${result} ${Math.abs(job.costPct).toFixed(2)}% (about ${formatTao(lost)}) against the price before its first slice, swap fee included. The slippage below is each slice on its own.`
+  return ` In all, the order ${job.status === 'running' || job.status === 'paused' ? 'has so far ' : ''}${result} ${Math.abs(job.costPct).toFixed(2)}% (about ${formatTao(lost, lost < 0.1 ? 4 : 2)}) against the price before its first slice, swap fee included. The slippage below is each slice on its own.`
 }
 
 /** What happens next, or how it ended. */
@@ -257,6 +257,6 @@ function statusLine(job: Job, headBlock: number) {
       }
       return 'Simulated against live pools. Nothing was signed or submitted.'
     default:
-      return `All ${done} slices filled by block ${formatBlock(last)}.`
+      return done === 1 ? `Filled in block ${formatBlock(last)}.` : `All ${done} slices filled by block ${formatBlock(last)}.`
   }
 }
