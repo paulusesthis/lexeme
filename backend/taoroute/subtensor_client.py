@@ -1688,7 +1688,7 @@ class SubtensorClient:
                 self._cache_stakes.pop((network, address), None)
 
         block = await self.get_current_block(network)
-        # Sandbox mode: update local sandbox ledger and return deterministic receipt hash.
+        # Sandbox mode: update the local play-money ledger. Nothing is sent, so there is no hash.
         # No awaits between load and save, so two slices can never overwrite each other.
         free, staked = self._load_sandbox()
         source = netuid if from_netuid is None else from_netuid
@@ -1729,9 +1729,4 @@ class SubtensorClient:
             credit(netuid)
 
         self._save_sandbox(free, staked, validators)
-
-        digest = hashlib.blake2b(
-            f"{network}:{direction}:{netuid}:{amount_tao}:{block}:{time.time_ns()}".encode(),
-            digest_size=32,
-        ).hexdigest()
-        return f"0x{digest}", block
+        return None, block

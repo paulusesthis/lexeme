@@ -372,6 +372,8 @@ class Storage:
         slice_rows = conn.execute(
             "SELECT * FROM job_slices WHERE job_id = ? ORDER BY slice_num ASC", (row["id"],)
         ).fetchall()
+        # Sandbox slices saved by older versions carry a made-up hash, so only a real wallet's is shown.
+        real = row["wallet_key"].startswith("local:")
         slices = [
             JobSlice(
                 slice=sr["slice_num"],
@@ -379,7 +381,7 @@ class Storage:
                 amountTao=sr["amount_tao"],
                 fillPrice=sr["fill_price"],
                 slippagePct=sr["slippage_pct"],
-                hash=sr["tx_hash"],
+                hash=sr["tx_hash"] if real else None,
                 fromNetuid=sr["from_netuid"],
                 toNetuid=sr["to_netuid"],
             )

@@ -20,6 +20,8 @@ export function SliceLog({ job }: { job: Job }) {
   const slices = allSlices.slice(0, limit)
   const remaining = allSlices.length - slices.length
   const hasRoute = allSlices.some((slice) => slice.fromNetuid != null && slice.toNetuid != null)
+  // Nothing simulated has a transaction, so the column only shows when there is one.
+  const hasHash = isOnChain && allSlices.some((slice) => slice.hash)
   const isPausedWithReason = job.status === 'paused' && Boolean(job.pauseReason)
 
   return (
@@ -47,6 +49,7 @@ export function SliceLog({ job }: { job: Job }) {
             .
           </>
         )}
+        {!isOnChain && job.status !== 'dry-run' && ' This is play money at live prices, so nothing is sent to the chain.'}
       </p>
 
       {isPausedWithReason && (
@@ -70,7 +73,7 @@ export function SliceLog({ job }: { job: Job }) {
                   <Th numeric>Amount</Th>
                   <Th numeric>Price</Th>
                   <Th numeric>Slippage</Th>
-                  <Th numeric>Transaction</Th>
+                  {hasHash && <Th numeric>Transaction</Th>}
                 </tr>
               </thead>
               <tbody>
@@ -103,9 +106,11 @@ export function SliceLog({ job }: { job: Job }) {
                     <Td numeric className="h-10">
                       {formatSlip(slice.slippagePct)}
                     </Td>
-                    <Td numeric className="h-10">
-                      <CopyHash hash={slice.hash} slice={slice.slice} />
-                    </Td>
+                    {hasHash && (
+                      <Td numeric className="h-10">
+                        <CopyHash hash={slice.hash} slice={slice.slice} />
+                      </Td>
+                    )}
                   </Tr>
                 ))}
               </tbody>
@@ -132,7 +137,7 @@ export function SliceLog({ job }: { job: Job }) {
                       <span className="ml-1 text-muted">{formatBlock(slice.block)}</span>
                     )}
                   </span>
-                  <CopyHash hash={slice.hash} slice={slice.slice} />
+                  {hasHash && <CopyHash hash={slice.hash} slice={slice.slice} />}
                 </div>
                 {hasRoute && <p className="mt-1 text-muted">{routeOf(slice)}</p>}
                 <div className="mt-1 flex justify-between gap-3 text-ink">

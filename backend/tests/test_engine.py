@@ -28,6 +28,19 @@ def test_slices_wait_for_the_interval(engine, chain, storage):
     assert storage.get_job(job.id).status == "completed"
 
 
+def test_only_a_real_wallet_shows_a_transaction_hash(engine, chain, storage):
+    job = run(engine.submit_twap(order(slices=1, amountTao=1)))
+    run(engine._tick_jobs())
+    assert [s.hash for s in storage.get_job(job.id).log] == [None]
+    # Older versions made one up for the sandbox and saved it.
+    with storage._connect() as conn:
+        conn.execute("UPDATE job_slices SET tx_hash = '0xabc'")
+    assert storage.get_job(job.id).log[0].hash is None
+    with storage._connect() as conn:
+        conn.execute("UPDATE jobs SET wallet_key = 'local:main'")
+    assert storage.get_job(job.id).log[0].hash == "0xabc"
+
+
 def test_jobs_hold_without_live_data_and_resume_after(engine, chain, storage):
     job = run(engine.submit_twap(order()))
     chain.online = False

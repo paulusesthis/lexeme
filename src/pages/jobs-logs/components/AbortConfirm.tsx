@@ -1,6 +1,7 @@
 import React from 'react'
 
 import { Button } from '../../../components/ui/Button'
+import { useTaoRoute } from '../../../context/TaoRouteContext'
 import { formatTao } from '../../../lib/format'
 import type { Job } from '../../../data/mockData'
 
@@ -8,6 +9,7 @@ type Props = { job: Job; remainingTao: number; onCancel: () => void; onConfirm: 
 
 /** Sits under the job it is about, so the row stays in view while deciding. */
 export function AbortConfirm({ job, remainingTao, onCancel, onConfirm }: Props) {
+  const { wallet } = useTaoRoute()
   const left = job.totalSlices - job.log.length
   return (
     <div
@@ -24,7 +26,7 @@ export function AbortConfirm({ job, remainingTao, onCancel, onConfirm }: Props) 
         <p id={`${job.id}-confirm-text`} className="mt-1 text-ink/75">
           {job.type === 'Validator'
             ? 'Your stake stays with its current validator.'
-            : `The remaining ${left} slices (${formatTao(remainingTao)}) will not be sent. Filled slices stay on chain. This can’t be undone.`}
+            : `The remaining ${left} slices (${formatTao(remainingTao)}) will not be sent. Filled slices stay ${wallet.mode === 'local' ? 'on chain' : 'in your sandbox'}. This can’t be undone.`}
         </p>
       </div>
       <div className="flex gap-2">
