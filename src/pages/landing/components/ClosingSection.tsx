@@ -27,7 +27,7 @@ export function ClosingSection({ onNavigate, onDemo }: Props) {
           <ul className="divide-y divide-white/[0.12]">
             <StartOption
               title="In your browser"
-              description="You get your own sandbox with live testnet prices. There is nothing to install."
+              description="You get your own sandbox, with play money at live prices. There is nothing to install."
             >
               <Button variant="primary" size="lg" className="w-full sm:w-44" onClick={() => onNavigate?.('/app/pools')}>
                 Launch Terminal

@@ -43,12 +43,11 @@ export type NetworkId = 'finney' | 'testnet'
 export type Network = {
   id: NetworkId
   name: string
-  mode: 'Dry-Run' | 'Live'
 }
 
 export const networks: Record<NetworkId, Network> = {
-  finney: { id: 'finney', name: 'Finney Mainnet', mode: 'Dry-Run' },
-  testnet: { id: 'testnet', name: 'Testnet', mode: 'Live' },
+  finney: { id: 'finney', name: 'Finney Mainnet' },
+  testnet: { id: 'testnet', name: 'Testnet' },
 }
 
 export const currentBlock = 4812940
@@ -152,6 +151,8 @@ export type Watcher = {
   executionMode?: WatcherExecutionMode
   /** The validator the user picked. Without one, the best is chosen when the order is sent. */
   hotkeySs58?: string
+  /** Shows what would happen at the target price, and sends nothing. */
+  dryRun?: boolean
   status: 'watching' | 'paused'
 }
 
@@ -202,7 +203,7 @@ export type Job = {
   onExpiry?: OnExpiry
   /** The next slice is held back by the price limit. */
   waitingForPrice?: boolean
-  /** Why the job was paused, when the router did it. */
+  /** Why the job was paused, when the router did it. On a dry run, why the wallet could not carry it out. */
   pauseReason?: string
   /** What the filled part lost in all, against the price before the first slice. Null when there is no such price. */
   costPct?: number | null

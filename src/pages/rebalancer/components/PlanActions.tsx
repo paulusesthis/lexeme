@@ -1,8 +1,10 @@
 import React from 'react'
 import { ArrowRight } from 'lucide-react'
 
+import { DryRunResult } from '../../../components/trade/DryRunResult'
 import { Button } from '../../../components/ui/Button'
-import type { NetworkId } from '../../../data/mockData'
+import { useTaoRoute } from '../../../context/TaoRouteContext'
+import type { Job } from '../../../data/mockData'
 import type { PlanState } from './basket'
 
 type Props = {
@@ -10,9 +12,10 @@ type Props = {
   total: number
   hasStake: boolean
   status: PlanState
+  /** What the last dry run came back with. */
+  dryRun: Job | null
   /** The action being sent right now, if any. */
   pending: PlanState | null
-  network: NetworkId
   onDryRun: () => void
   onExecute: () => void
   onUseTestnet: () => void
@@ -20,21 +23,26 @@ type Props = {
 }
 
 /** Bottom of the target panel: run the plan, or say what is stopping it. */
-export function PlanActions({ stepCount, total, hasStake, status, pending, network, ...on }: Props) {
+export function PlanActions({ stepCount, total, hasStake, status, dryRun, pending, ...on }: Props) {
   const ready = hasStake && total === 100 && stepCount > 0
-  const dryRunOnly = network === 'finney'
+  const { wallet, mainnetLive, dryRunReason } = useTaoRoute()
+  const dryRunOnly = dryRunReason !== ''
+  // The sandbox is already play money, so a rehearsal there would only be a second button.
+  const canDryRun = wallet.mode === 'local'
 
   return (
     <div className="border-t border-line p-4 sm:p-5">
-      <div className="grid grid-cols-2 gap-2">
-        <Button
-          className="h-10 px-2"
-          busy={pending === 'dry-run' && 'Checking'}
-          disabled={!ready || status === 'queued' || pending !== null}
-          onClick={on.onDryRun}
-        >
-          Dry run
-        </Button>
+      <div className={canDryRun ? 'grid grid-cols-2 gap-2' : 'grid'}>
+        {canDryRun && (
+          <Button
+            className="h-10 px-2"
+            busy={pending === 'dry-run' && 'Checking'}
+            disabled={!ready || status === 'queued' || pending !== null}
+            onClick={on.onDryRun}
+          >
+            Dry run
+          </Button>
+        )}
         <Button
           variant="primary"
           className="h-10 px-2"
@@ -61,15 +69,17 @@ export function PlanActions({ stepCount, total, hasStake, status, pending, netwo
           </>
         ) : status === 'dry-run' ? (
           <>
-            <span className="text-ink">Dry run finished.</span> Nothing was sent.{' '}
-            <TextButton onClick={on.onViewJobs}>See the result in Jobs</TextButton>
+            <DryRunResult job={dryRun} />{' '}
+            <TextButton onClick={on.onViewJobs}>See it in Jobs</TextButton>
           </>
         ) : dryRunOnly ? (
           <>
-            Mainnet is dry run only. <TextButton onClick={on.onUseTestnet}>Switch to Testnet</TextButton>
+            {dryRunReason} {!mainnetLive && <TextButton onClick={on.onUseTestnet}>Switch to Testnet</TextButton>}
           </>
+        ) : canDryRun ? (
+          'A dry run works out every slice at live prices, and checks your key and stake. Nothing is sent.'
         ) : (
-          'A dry run checks every slice against live prices without sending anything.'
+          'You are in the sandbox, so this uses play money at live prices.'
         )}
       </p>
     </div>

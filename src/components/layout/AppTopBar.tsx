@@ -72,7 +72,7 @@ export function AppTopBar({ route, network, onNetworkChange, onNavigate }: Props
             aria-label="Network"
             className="inline-flex h-8 shrink-0 items-center rounded-lg border border-line bg-card p-0.5 text-xs"
           >
-            {Object.values(networks).map(({ id, name, mode }) => {
+            {Object.values(networks).map(({ id, name }) => {
               const selected = id === network
               const shortName = name.split(' ')[0]
               return (
@@ -81,7 +81,7 @@ export function AppTopBar({ route, network, onNetworkChange, onNavigate }: Props
                   type="button"
                   role="radio"
                   aria-checked={selected}
-                  title={`${name} (${mode}) · Block ${formatBlock(currentBlock)}`}
+                  title={`${name} · Block ${formatBlock(currentBlock)}`}
                   onClick={() => onNetworkChange?.(id)}
                   className={cn(
                     'inline-flex h-7 items-center gap-1 rounded-md px-2 text-[11px] font-medium transition-[background-color,color] duration-150 ease-out sm:gap-1.5 sm:px-2.5 sm:text-xs',

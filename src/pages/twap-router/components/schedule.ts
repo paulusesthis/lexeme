@@ -25,7 +25,7 @@ export function buildSchedule(
 }
 
 function sliceStatus(i: number, state: OrderState): Slice['status'] {
-  if (state === 'dry-run') return 'Verified'
+  if (state === 'dry-run') return 'Simulated'
   if (state === 'started') return i === 0 ? 'Submitted' : 'Queued'
   return 'Planned'
 }

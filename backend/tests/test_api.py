@@ -32,7 +32,8 @@ def test_dns_rebinding_is_refused(http):
     assert http.get("/api/jobs", headers={**AUTH, "Host": "evil.example:8000"}).status_code == 403
 
 
-def test_mainnet_lock_reaches_the_api(http):
+def test_mainnet_lock_reaches_the_api(http, monkeypatch):
+    monkeypatch.setattr(api.client, "_wallet_mode", "local")
     body = {"network": "finney", "netuid": 1, "amountTao": 1, "dryRun": False}
     reply = http.post("/api/twap", json=body, headers=AUTH)
     assert reply.status_code == 403 and "dry-run only" in reply.json()["detail"]

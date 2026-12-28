@@ -14,7 +14,27 @@ type Loaded = { key: string; list: ValidatorResponse[] | null }
 const saved = new Map<string, { at: number; list: ValidatorResponse[] }>()
 const KEEP_MS = 5 * 60_000
 
-/** Who can be staked with on a subnet, recommended first. `list` is null if they could not be read. */
+const reading = new Map<string, Promise<ValidatorResponse[]>>()
+
+/** Who can be staked with on a subnet, recommended first. Asks once, however many want to know. */
+export function readValidators(netuid: number, network: NetworkId): Promise<ValidatorResponse[]> {
+  const key = `${network}:${netuid}`
+  const known = saved.get(key)
+  if (known && Date.now() - known.at < KEEP_MS) return Promise.resolve(known.list)
+  const read =
+    reading.get(key) ??
+    api
+      .getValidators(netuid, network)
+      .then((list) => {
+        saved.set(key, { at: Date.now(), list })
+        return list
+      })
+      .finally(() => reading.delete(key))
+  reading.set(key, read)
+  return read
+}
+
+/** `readValidators` for a component. `list` is null if they could not be read. */
 export function useValidators(netuid: number, network: NetworkId) {
   const key = `${network}:${netuid}`
   const fresh = saved.get(key)
@@ -24,11 +44,8 @@ export function useValidators(netuid: number, network: NetworkId) {
     const known = saved.get(key)
     if (known && Date.now() - known.at < KEEP_MS) return
     let ignore = false
-    api.getValidators(netuid, network).then(
-      (list) => {
-        saved.set(key, { at: Date.now(), list })
-        if (!ignore) setLoaded({ key, list })
-      },
+    readValidators(netuid, network).then(
+      (list) => !ignore && setLoaded({ key, list }),
       () => !ignore && setLoaded({ key, list: null })
     )
     return () => {

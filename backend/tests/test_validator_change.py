@@ -139,7 +139,9 @@ def test_refusals(engine, paying, storage):
     refused("already with that validator", fromHotkey=TO)
     refused("nothing staked with that validator", fromHotkey=THIRD)
     refused("not paying stakers", toHotkey="5Typo")
+    paying._wallet_mode = "local"
     refused("dry-run only", MainnetLocked, network="finney")
+    paying._wallet_mode = "sandbox"
     paying.validators[1] = []
     refused("No validator on SN1")
 

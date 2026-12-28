@@ -65,6 +65,8 @@ class ValidatorChangeRequest(BaseModel):
     toHotkey: Optional[str] = None  # The recommended validator if empty
     fromHotkey: Optional[str] = None  # Only needed when the stake is with several
     dryRun: bool = True
+    # The wallet this is meant for, "sandbox" or "local:<name>". Refused if another one has been selected since.
+    wallet: Optional[str] = None
 
 
 class LocalWalletInfo(BaseModel):
@@ -139,6 +141,8 @@ class TwapRequest(BaseModel):
     intervalBlocks: int = Field(10, ge=1, le=500)
     autoPause: bool = True
     dryRun: bool = True
+    # The wallet this is meant for, "sandbox" or "local:<name>". Refused if another one has been selected since.
+    wallet: Optional[str] = None
     hotkeySs58: Optional[str] = None  # The validator to stake with. Lexeme picks one if this is empty.
     # Send a slice only while the pool price stays within this many percent of where it started
     priceLimitPct: Optional[float] = Field(None, gt=0, le=50)
@@ -156,6 +160,8 @@ class WatcherCreate(BaseModel):
     maxSlippagePct: float = Field(0.5, gt=0, le=20)
     executionMode: ExecutionMode = "twap"
     dryRun: bool = True
+    # The wallet this is meant for, "sandbox" or "local:<name>". Refused if another one has been selected since.
+    wallet: Optional[str] = None
     hotkeySs58: Optional[str] = None  # As on TwapRequest
 
 
@@ -211,6 +217,8 @@ class RebalancePlan(BaseModel):
 
 class RebalanceExecuteRequest(RebalancePlanRequest):
     dryRun: bool = True
+    # The wallet this is meant for, "sandbox" or "local:<name>". Refused if another one has been selected since.
+    wallet: Optional[str] = None
 
 
 class JobSlice(BaseModel):
@@ -241,6 +249,7 @@ class Job(BaseModel):
     maxSlippagePct: float
     autoPause: bool = True
     dryRun: bool = True
+    # On a dry run, why the wallet could not carry it out.
     pauseReason: Optional[str] = None
     createdAt: str
     # Who the stake goes to. Empty on an unstake, and on a rebalance, which can involve several.

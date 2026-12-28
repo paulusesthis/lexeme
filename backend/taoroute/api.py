@@ -194,7 +194,7 @@ async def topup_sandbox(
     amount: float = Query(100.0, gt=0, le=10000),
     network: NetworkId = Query("testnet"),
 ):
-    client.topup_sandbox(amount=amount)
+    client.topup_sandbox(amount=amount, network=network)
     return await client.get_wallet(network)
 
 

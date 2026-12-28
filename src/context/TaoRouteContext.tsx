@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
 import {
   wallet as fallbackWallet,
@@ -16,6 +16,7 @@ import { api, type WalletResponse } from '../lib/api'
 type CachedSnapshot = {
   savedAt: number
   chainConnected: boolean
+  mainnetLive?: boolean
   currentBlock: number
   subnets: Subnet[]
   wallet: WalletResponse
@@ -97,6 +98,12 @@ type TaoRouteContextValue = {
   lockedSubnets: Subnet[]
   getSubnet: (netuid: number) => Subnet
   wallet: WalletResponse
+  /** Mainnet orders were allowed when the backend was started. */
+  mainnetLive: boolean
+  /** Why orders here can only be dry runs. Empty when they can be placed, with play money or for real. */
+  dryRunReason: string
+  /** Orders here spend real TAO, so they are confirmed first. */
+  realTao: boolean
   jobs: Job[]
   watchers: Watcher[]
   /** False while the backend is only able to show sample prices. */
@@ -134,6 +141,8 @@ type TaoRouteContextValue = {
     maxSlippagePct: number
     executionMode?: 'twap' | 'instant'
     hotkeySs58?: string
+    /** Left out, it is a dry run wherever orders can only be that. */
+    dryRun?: boolean
   }) => Promise<boolean>
   toggleWatcher: (id: string, nextStatus: 'watching' | 'paused') => Promise<void>
   deleteWatcher: (id: string) => Promise<void>
@@ -159,6 +168,14 @@ const FILL_CHECKS = 45
 /** The same wallet on another network, where its balances are not known yet. */
 function withoutBalances(wallet: WalletResponse, network: NetworkId): WalletResponse {
   return { ...wallet, network, freeTao: 0, stakedTao: 0, otherStakedTao: 0, stakedByNetuid: {}, balancesKnown: false }
+}
+
+/** Why this wallet cannot send mainnet orders, or '' if it can. The backend checks the same. */
+function mainnetBlock({ keyStatus }: WalletResponse) {
+  if (keyStatus === 'unlocked') return ''
+  if (keyStatus === 'locked') return 'Unlock your wallet to trade on mainnet. Until then, you can only do a dry run.'
+  if (keyStatus === 'plaintext') return 'This key is not encrypted, so it can only do dry runs on mainnet.'
+  return 'Lexeme has no key for this wallet, so it can only do dry runs.'
 }
 
 /** If the chain could not be read this time, keep the last balances that were, rather than dropping to zero. */
@@ -194,6 +211,7 @@ export function TaoRouteProvider({
   const [offline, setOffline] = useState(false)
   const [chainConnected, setChainConnected] = useState(initialCache?.chainConnected ?? false)
   const [currentBlock, setCurrentBlock] = useState(initialCache?.currentBlock ?? 0)
+  const [mainnetLive, setMainnetLive] = useState(initialCache?.mainnetLive ?? false)
   const [subnetData, setSubnets] = useState<Subnet[]>(initialCache?.subnets ?? [])
   const [walletData, setWallet] = useState<WalletResponse>(
     initialCache?.wallet ?? {
@@ -203,7 +221,7 @@ export function TaoRouteProvider({
       fullAddress: walletHint?.fullAddress ?? '5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY',
       freeTao: 0,
       stakedTao: 0,
-      custody: walletHint?.custody ?? 'Testnet Sandbox',
+      custody: walletHint?.custody ?? 'Sandbox',
       stakedByNetuid: {},
       walletReady: false,
       keyStatus: 'none',
@@ -247,6 +265,7 @@ export function TaoRouteProvider({
       setDataNetwork(targetNetwork)
       setBackendOnline(true)
       setChainConnected(health.connected)
+      if (targetNetwork === 'finney') setMainnetLive(health.mode === 'Live')
       setCurrentBlock(health.currentBlock)
       setSubnets(liveSubnets)
       setJobs(liveJobs)
@@ -262,6 +281,7 @@ export function TaoRouteProvider({
       writeCache(targetNetwork, {
         savedAt: Date.now(),
         chainConnected: health.connected,
+        mainnetLive: targetNetwork === 'finney' && health.mode === 'Live',
         currentBlock: health.currentBlock,
         subnets: liveSubnets,
         wallet: nextWallet,
@@ -280,7 +300,8 @@ export function TaoRouteProvider({
     }
   }, [network])
 
-  useEffect(() => {
+  // Before the screen is drawn, so what is saved for the new network shows at once, without a blank moment.
+  useLayoutEffect(() => {
     // Immediately enter loading state on network switch so old network balances/stats never linger
     setLoading(true)
     statsChecks.current = 0
@@ -381,7 +402,7 @@ export function TaoRouteProvider({
 
   const submitTwap: TaoRouteContextValue['submitTwap'] = async (params) => {
     try {
-      const created = await api.submitTwap({ network, ...params })
+      const created = await api.submitTwap({ network, wallet: walletKey, ...params })
       setJobs((prev) => [created, ...prev.filter((j) => j.id !== created.id)])
       void refreshAll()
       return created
@@ -392,7 +413,7 @@ export function TaoRouteProvider({
   }
 
   const changeValidator: TaoRouteContextValue['changeValidator'] = async (params) => {
-    const created = await api.changeValidator({ network, ...params })
+    const created = await api.changeValidator({ network, wallet: walletKey, ...params })
     setJobs((prev) => [created, ...prev.filter((j) => j.id !== created.id)])
     void refreshAll()
   }
@@ -413,8 +434,9 @@ export function TaoRouteProvider({
     try {
       const created = await api.createWatcher({
         network,
+        wallet: walletKey,
         ...params,
-        dryRun: network === 'finney',
+        dryRun: params.dryRun || dryRunReason !== '',
       })
       setWatchers((prev) => [created, ...prev])
       return true
@@ -445,7 +467,7 @@ export function TaoRouteProvider({
 
   const submitRebalance: TaoRouteContextValue['submitRebalance'] = async (params) => {
     try {
-      const created = await api.submitRebalance({ network, ...params })
+      const created = await api.submitRebalance({ network, wallet: walletKey, ...params })
       setJobs((prev) => [created, ...prev.filter((j) => j.id !== created.id)])
       void refreshAll()
       return created
@@ -497,6 +519,13 @@ export function TaoRouteProvider({
     }
   }
 
+  // The sandbox trades play money at live prices, so it works on both networks. Only real TAO is held back.
+  const ownOnMainnet = network === 'finney' && wallet.mode === 'local'
+  const dryRunReason = !ownOnMainnet ? '' : mainnetLive ? mainnetBlock(wallet) : 'Your own wallet can only do dry runs on mainnet.'
+  const realTao = ownOnMainnet && !dryRunReason
+  /** Sent with every order, so it is refused if another wallet was selected in the meantime. */
+  const walletKey = wallet.mode === 'local' ? `local:${wallet.walletName}` : 'sandbox'
+
   const pricesLive = !subnets.some((s) => s.source === 'fallback')
 
   return (
@@ -513,6 +542,9 @@ export function TaoRouteProvider({
         lockedSubnets,
         getSubnet,
         wallet,
+        mainnetLive,
+        dryRunReason,
+        realTao,
         jobs,
         watchers,
         pricesLive,

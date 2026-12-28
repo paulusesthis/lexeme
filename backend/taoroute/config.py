@@ -22,6 +22,8 @@ BLOCK_SECONDS = 12
 # What the chain takes from every trade in a subnet pool, before the swap. Its default, used by every subnet
 # checked on 2026-12-27. Keep in step with src/lib/trade.ts.
 SWAP_FEE = 33 / 65535
+# What the network charges to send one stake transaction, about 0.0009 TAO, with a little room.
+SLICE_FEE_TAO = 0.001
 DEFAULT_VALIDATOR_TAKE = 0.18
 DEFAULT_MAX_SLIPPAGE_PCT = 0.5
 # Slices are sized 1.5% under the cap, so a small change in the pool does not pause the order.

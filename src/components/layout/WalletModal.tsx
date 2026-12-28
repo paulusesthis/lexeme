@@ -101,7 +101,7 @@ export function WalletModal({ open, onClose }: Props) {
           <li>
             <Choice
               name="Sandbox"
-              detail="Pretend TAO at live testnet prices"
+              detail="Pretend TAO at live prices"
               selected={wallet.mode === 'sandbox'}
               disabled={busy}
               onClick={() => void choose('sandbox')}

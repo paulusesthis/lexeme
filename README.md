@@ -71,7 +71,7 @@ npm start
 
 The first start installs everything, which takes a few minutes. When it says Lexeme is ready, open http://localhost:5173. Orders only run while that window is open. Press Ctrl+C to stop.
 
-You start in a **sandbox** with 500 TAO to trade. Prices are live, fills are simulated, and no wallet is needed.
+You start in a **sandbox** with 500 TAO to trade. Prices are live, fills are simulated, and no wallet is needed. It works on mainnet and testnet, with a separate balance on each.
 
 <details>
 <summary>Install and start each part yourself</summary>
@@ -195,7 +195,7 @@ We also replayed orders that cost 3% on their own over the same 10 hours, with a
 
 ### Automated tests
 
-174 backend tests run against a simulated chain, so they need no wallet or network. GitHub runs them on every push, along with the type check and build of the web terminal. They cover:
+187 backend tests run against a simulated chain, so they need no wallet or network. GitHub runs them on every push, along with the type check and build of the web terminal. They cover:
 
 - **Orders:** slicing, slippage caps, price limits, rebalancing, and pause, resume and abort.
 - **Failures:** a lost connection, a restart in the middle of a slice, and two orders on the same subnet.
@@ -242,7 +242,7 @@ source backend/.venv/Scripts/activate    # Windows, Git Bash
 backend/.venv/Scripts/Activate.ps1       # Windows, PowerShell
 ```
 
-Trades are dry runs unless you add `--live`. Live orders are sent by the backend, so Lexeme must be running. They use the active wallet, which is the sandbox until you change it.
+Trades are dry runs unless you add `--live`. Live orders are sent by the backend, so Lexeme must be running. They use the active wallet, which is the sandbox until you change it. With your own wallet on testnet, a dry run also checks that its key opens and that it has enough TAO or stake.
 
 ```bash
 # Look around
@@ -306,7 +306,7 @@ Every route and its fields are described at `/openapi.json`, using the same toke
 ## Security
 
 - **Your key stays with you.** It is encrypted with your passphrase (Argon2id and XSalsa20-Poly1305) in `~/.bittensor/wallets/` and only decrypted in memory. After a restart, live orders wait for you to unlock the wallet.
-- **Mainnet is locked by default.** Live mainnet orders need `LEXEME_ALLOW_MAINNET=1` and an encrypted key, and can only be placed from the CLI, SDK or API. The web terminal is always a dry run on mainnet.
+- **Mainnet is locked by default.** Live mainnet orders need `LEXEME_ALLOW_MAINNET=1` and an encrypted key, and the web terminal asks you to confirm each one. An unencrypted key can only do dry runs there. The sandbox trades play money, so it is never locked.
 - **The local API is protected.** It checks the token, host and origin of each request, so other websites cannot place orders through it.
 - **The live demo cannot sign.** It has no wallets, and each visitor gets a separate sandbox.
 
@@ -316,7 +316,7 @@ Set these as environment variables before starting Lexeme. All are optional.
 
 | Variable | What it does |
 | --- | --- |
-| `LEXEME_ALLOW_MAINNET=1` | Allows live mainnet orders. |
+| `LEXEME_ALLOW_MAINNET=1` | Allows live mainnet orders, in the web terminal too. Off by default. |
 | `LEXEME_WALLET_PASSPHRASE` | Unlocks the active wallet at start instead of asking. |
 | `LEXEME_API_TOKEN` | Replaces the generated API token. |
 | `LEXEME_ALLOWED_ORIGINS`, `LEXEME_ALLOWED_HOSTS` | Extra addresses the API accepts, separated by commas. |
@@ -333,7 +333,8 @@ To host the web terminal separately from the API, build it with `VITE_API_URL` s
 - **The cap applies to each slice**, not to the whole order. A price limit covers the whole order, unless you choose to send the rest anyway.
 - **Your machine has to stay on.** Orders and watchers only run while Lexeme does, so a stop-loss cannot trigger while your machine is off.
 - **APY looks back, not ahead.** It is the last 7 days as a yearly rate, in Alpha. It does not include changes in the Alpha price, and the next week can differ.
-- **No mainnet trading in the web terminal yet.** It needs a clear confirmation step and hardware wallet support first.
+- **Mainnet orders have not been tested.** They are locked until you [allow them](#settings). Start with a small amount.
+- **No hardware wallets yet.** Lexeme signs with a key file on your machine.
 
 **A stop-loss that works while your machine is off** is possible, but not built. Bittensor can carry out an order you signed earlier, but it does not watch the price, so somebody has to submit the order at the right moment. We tried this on testnet with a second account that never had the wallet's key. It could submit the signed stop-loss exactly once. The chain refused the same order when it was sent too early, changed, cancelled or repeated. It would need a service that is always online.
 

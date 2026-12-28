@@ -42,6 +42,7 @@ export default function LimitOrders(props: Props) {
           maxSlippagePct: added.maxSlippagePct,
           executionMode: added.executionMode ?? 'twap',
           hotkeySs58: added.hotkeySs58 ?? undefined,
+          dryRun: added.dryRun,
         })
       }
     }

@@ -257,6 +257,7 @@ function statusLine(job: Job, headBlock: number) {
     case 'expired':
       return `Time ran out with ${done} of ${job.totalSlices} slices filled. The rest was not sent.`
     case 'dry-run':
+      if (job.pauseReason) return `Simulated against live pools. It would not go through: ${job.pauseReason}`
       if (done < job.totalSlices) {
         return `Simulated against live pools. ${done} of ${job.totalSlices} slices fit the price limit, and the rest would wait.`
       }

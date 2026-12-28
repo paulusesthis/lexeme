@@ -165,6 +165,7 @@ def change_validator(
     console.print(f"[bold green]Created Job {job.label}[/bold green] ({job.amountTao} TAO on SN{netuid}, status={job.status})")
     console.print(f"  Moving to {escape(job.validatorName) or 'an unnamed validator'} ({job.validatorHotkey})")
     console.print("  Nothing is sold, so there is no slippage. The network fee is about 0.0004 TAO.")
+    _print_notes(job)
 
 
 @app.command()
@@ -192,6 +193,16 @@ def quote(
 
 def _blocks(hours: float) -> int:
     return max(1, round(hours * 3600 / BLOCK_SECONDS))
+
+
+PLAY_MONEY = "  The sandbox is selected, so this is play money. Nothing is sent to the chain."
+
+
+def _print_notes(job: Job) -> None:
+    if not job.dryRun and not job.walletKey.startswith("local:"):
+        console.print(PLAY_MONEY)
+    if job.dryRun and job.pauseReason:
+        console.print(f"[yellow]  This would not go through: {escape(job.pauseReason)}[/yellow]")
 
 
 def _print_limit(job: Job) -> None:
@@ -244,6 +255,7 @@ def twap_stake(
         console.print(f"  Staking with {escape(job.validatorName) or 'an unnamed validator'} ({job.validatorHotkey})")
     else:
         console.print("[yellow]  No validator on this subnet is paying stakers right now, so this stake may earn nothing.[/yellow]")
+    _print_notes(job)
 
 
 @twap_app.command("unstake")
@@ -280,6 +292,7 @@ def twap_unstake(
         f"({job.action} {job.amountTao} TAO on SN{netuid}, {job.totalSlices} slices, status={job.status})"
     )
     _print_limit(job)
+    _print_notes(job)
 
 
 @app.command()
@@ -308,6 +321,8 @@ def limit(
         )
     )
     console.print(f"[bold green]Created Watcher {w.label}[/bold green] ({w.kind} SN{w.netuid} @ {w.targetPrice} TAO)")
+    if not dry_run and not engine.client.wallet_key.startswith("local:"):
+        console.print(PLAY_MONEY)
 
 
 @app.command()
@@ -337,6 +352,7 @@ def rebalance(
         f"[bold green]Created Rebalance Job {job.label}[/bold green] "
         f"(moving {job.amountTao} TAO across {job.totalSlices} slices, status={job.status})"
     )
+    _print_notes(job)
 
 
 @app.command()
@@ -408,7 +424,7 @@ def wallet_list():
     active_label = (
         f"Local Coldkey ({client._selected_wallet_name})"
         if client._wallet_mode == "local"
-        else "Testnet Sandbox"
+        else "Sandbox (play money)"
     )
     console.print(f"[bold]Active wallet:[/bold] {active_label}\n")
     if not found:
@@ -435,7 +451,7 @@ def wallet_use(
     client, _, _ = _make_engine()
     if name.lower() == "sandbox":
         client.select_wallet("sandbox")
-        console.print("[bold green]Active wallet set to Testnet Sandbox[/bold green]")
+        console.print("[bold green]Active wallet set to the sandbox (play money)[/bold green]")
         return
 
     found = discover_local_wallets()
@@ -479,14 +495,14 @@ def serve(
     from .api import client
 
     name = client._selected_wallet_name
-    if client._wallet_mode == "local" and client._key_status(name) == "locked":
+    if client._wallet_mode == "local" and client.key_status(name) == "locked":
         passphrase = os.getenv("LEXEME_WALLET_PASSPHRASE", "")
         if not passphrase and sys.stdin.isatty():
             passphrase = typer.prompt(f"Passphrase for '{name}' (Enter to unlock later)", default="", hide_input=True, show_default=False)
         if passphrase:
             with _friendly_errors():
                 client.unlock_wallet(name, passphrase)
-    elif client._wallet_mode == "local" and client._key_status(name) == "plaintext":
+    elif client._wallet_mode == "local" and client.key_status(name) == "plaintext":
         console.print(f"[yellow]The key for '{name}' is not encrypted. Run: lexeme wallet encrypt --name {name}[/yellow]")
 
     uvicorn.run("taoroute.api:app", host=host, port=port, reload=False, access_log=access_log)

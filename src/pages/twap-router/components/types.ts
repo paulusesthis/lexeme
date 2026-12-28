@@ -27,5 +27,5 @@ export type Slice = {
   impactPct: number
   /** Past the price limit, so it goes out only if other trades bring the price back. */
   waits: boolean
-  status: 'Planned' | 'Verified' | 'Submitted' | 'Queued'
+  status: 'Planned' | 'Simulated' | 'Submitted' | 'Queued'
 }

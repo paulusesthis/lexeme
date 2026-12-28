@@ -15,7 +15,7 @@ type Props = Pick<AppScreenProps, 'network' | 'onNetworkChange' | 'onNavigate'> 
 
 /** Page title and content width shared by all five app pages (top bar is mounted persistently in App.tsx). */
 export function AppShell({ title, description, actions, children }: Props) {
-  const { loading, offline, pricesLive, wallet, actionError, clearActionError } = useTaoRoute()
+  const { loading, offline, pricesLive, wallet, realTao, actionError, clearActionError } = useTaoRoute()
   const warning = offline
     ? 'Cannot reach the Lexeme backend. If you run it yourself, start it with “lexeme serve”. This page reconnects on its own.'
     : loading
@@ -32,6 +32,9 @@ export function AppShell({ title, description, actions, children }: Props) {
         <div className="min-w-0">
           <h1 className="text-2xl font-semibold leading-[1.1] tracking-[-0.03em] sm:text-[36px]">{title}</h1>
           {description && <p className="mt-2.5 max-w-[76ch] text-pretty text-[15px] leading-relaxed text-muted">{description}</p>}
+          {realTao && (
+            <p className="mt-2.5 text-[13px] text-amber-200">Mainnet is live. Orders here use real TAO.</p>
+          )}
         </div>
         {actions}
       </div>

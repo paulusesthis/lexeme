@@ -49,14 +49,14 @@ export function ChangeValidatorDialog({ netuid, onClose, onViewJobs }: Props) {
 }
 
 function Form({ netuid, onClose, onViewJobs }: Props & { netuid: number }) {
-  const { network, getSubnet, changeValidator } = useTaoRoute()
+  const { network, getSubnet, changeValidator, dryRunReason, realTao } = useTaoRoute()
   const { loading, list } = useValidators(netuid, network)
   const [held, setHeld] = useState<HoldingResponse[] | null>(null)
   const [from, setFrom] = useState<string | null>(null)
   const [to, setTo] = useState<string | null>(null)
   const [state, setState] = useState<'choosing' | 'sending' | 'sent'>('choosing')
   const [error, setError] = useState('')
-  const dryRun = network === 'finney'
+  const dryRun = dryRunReason !== ''
 
   useEffect(() => {
     let ignore = false
@@ -200,7 +200,12 @@ function Form({ netuid, onClose, onViewJobs }: Props & { netuid: number }) {
           >
             {dryRun ? 'Dry run' : 'Change validator'}
           </Button>
-          {dryRun && <p className="mt-3 text-center text-[13px] text-faint">Mainnet is dry run only.</p>}
+          {dryRun && <p className="mt-3 text-pretty text-center text-[13px] text-faint">{dryRunReason}</p>}
+          {realTao && (
+            <p className="mt-3 text-pretty text-center text-[13px] text-amber-200">
+              This moves real stake on mainnet, which Lexeme has not been tested with yet.
+            </p>
+          )}
         </>
       )}
     </div>

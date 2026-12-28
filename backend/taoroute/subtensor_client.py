@@ -716,39 +716,44 @@ class SubtensorClient:
             _sandbox_owner.reset(token)
 
     @staticmethod
-    def _sandbox_state_key() -> str:
-        # "sandbox" -> "sandbox_wallet", "sandbox:<visitor>" -> "sandbox_wallet:<visitor>"
-        return _sandbox_owner.get().replace("sandbox", "sandbox_wallet", 1)
+    def _sandbox_state_key(network: NetworkId) -> str:
+        # Play money is kept per network, as in a real wallet. "sandbox:<visitor>" -> "sandbox_wallet:<visitor>"
+        name = "sandbox_wallet" if network == "testnet" else f"sandbox_wallet_{network}"
+        return _sandbox_owner.get().replace("sandbox", name, 1)
 
-    def _load_sandbox(self) -> tuple[float, dict[int, float]]:
+    def _load_sandbox(self, network: NetworkId = "testnet") -> tuple[float, dict[int, float]]:
         """Free TAO and TAO staked per subnet. A visitor with nothing saved gets a fresh sandbox."""
-        key = self._sandbox_state_key()
+        key = self._sandbox_state_key(network)
         saved = (self._storage.get_state(key) if self._storage else self._unsaved_sandboxes.get(key)) or {}
         staked = {int(k): float(v) for k, v in saved.get("stakedByNetuid", {}).items() if float(v) > 0}
         return float(saved.get("freeTao", SANDBOX_START_TAO)), staked
 
-    def _sandbox_validators(self) -> dict[int, dict[str, float]]:
+    def _sandbox_validators(self, network: NetworkId = "testnet") -> dict[int, dict[str, float]]:
         """
         The share of each subnet's sandbox stake that is with a known validator. Shares and not amounts,
         because a sale takes from all of them alike.
         """
-        key = self._sandbox_state_key()
+        key = self._sandbox_state_key(network)
         saved = (self._storage.get_state(key) if self._storage else self._unsaved_sandboxes.get(key)) or {}
         return {int(n): dict(shares) for n, shares in saved.get("validators", {}).items()}
 
     def _save_sandbox(
-        self, free: float, staked: dict[int, float], validators: Optional[dict[int, dict[str, float]]] = None
+        self,
+        free: float,
+        staked: dict[int, float],
+        validators: Optional[dict[int, dict[str, float]]] = None,
+        network: NetworkId = "testnet",
     ) -> None:
         """Leaves the validators as they were unless they are given."""
         if validators is None:
-            validators = self._sandbox_validators()
+            validators = self._sandbox_validators(network)
         kept = {str(k): round(v, 4) for k, v in staked.items() if round(v, 4) > 0}
         state = {
             "freeTao": round(free, 4),
             "stakedByNetuid": kept,
             "validators": {str(n): shares for n, shares in validators.items() if shares and str(n) in kept},
         }
-        key = self._sandbox_state_key()
+        key = self._sandbox_state_key(network)
         if self._storage:
             self._storage.set_state(key, state)
         else:
@@ -890,7 +895,7 @@ class SubtensorClient:
             connected=self._connected.get(network, False),
             currentBlock=block,
             sdkAvailable=self._sdk_available,
-            mode="Live" if network == "testnet" else "Dry-Run",
+            mode="Live" if network == "testnet" or mainnet_enabled() else "Dry-Run",
         )
 
     async def get_live_pools(
@@ -1380,21 +1385,41 @@ class SubtensorClient:
         """Keep a wallet's key in memory so the daemon can sign unattended until it stops."""
         self._unlocked[name] = keystore.load_mnemonic(name, passphrase)
 
-    def _key_status(self, name: str) -> Literal["none", "plaintext", "locked", "unlocked"]:
+    def key_status(self, name: str) -> Literal["none", "plaintext", "locked", "unlocked"]:
         fmt = keystore.key_format(name)
         if fmt != "encrypted":
             return fmt
         return "unlocked" if name in self._unlocked else "locked"
 
+    @staticmethod
+    def require_mainnet_key(network: NetworkId, name: str) -> None:
+        """Mainnet has to be unlocked by the operator, and only takes orders from an encrypted key."""
+        if network != "finney":
+            return
+        if not mainnet_enabled():
+            raise MainnetLocked(MAINNET_LOCKED_MESSAGE)
+        if keystore.key_format(name) == "plaintext":
+            raise WalletError(f"Encrypt this key before using mainnet: lexeme wallet encrypt --name {name}")
+
     def _signing_mnemonic(self, network: NetworkId, name: str) -> str:
         if public_demo():
             raise WalletError("This hosted demo cannot sign transactions.")
-        if network == "finney":
-            if not mainnet_enabled():
-                raise MainnetLocked(MAINNET_LOCKED_MESSAGE)
-            if keystore.key_format(name) == "plaintext":
-                raise WalletError(f"Encrypt this key before using mainnet: lexeme wallet encrypt --name {name}")
+        self.require_mainnet_key(network, name)
         return self._unlocked.get(name) or keystore.load_mnemonic(name)
+
+    def check_key(self, network: NetworkId, name: str) -> None:
+        """Raise unless this wallet could sign right now. Nothing is signed."""
+        mnemonic = self._signing_mnemonic(network, name)
+        if not self._sdk_available:
+            raise LexemeError("substrate-interface is not installed: pip install substrate-interface")
+        from substrateinterface import Keypair  # type: ignore
+
+        try:
+            address = Keypair.create_from_mnemonic(mnemonic, ss58_format=42).ss58_address
+        except Exception:
+            raise WalletError(f"The key of '{name}' could not be opened.") from None
+        if address != self.address_of(name):
+            raise WalletError(f"The key of '{name}' belongs to a different address.")
 
     def reset_sandbox(self, seed_portfolio: bool = False) -> None:
         self._wallet_mode = "sandbox"
@@ -1404,15 +1429,16 @@ class SubtensorClient:
             if self._storage:
                 self._storage.clear_all(wallet_key=self.wallet_key)
             self._save_sandbox(SANDBOX_START_TAO, {}, {})
+        self._save_sandbox(SANDBOX_START_TAO, {}, {}, network="finney")
         if self._storage:
             self._storage.set_state(
                 "active_wallet",
                 {"mode": "sandbox", "walletName": self._selected_wallet_name},
             )
 
-    def topup_sandbox(self, amount: float = 100.0) -> None:
-        free, staked = self._load_sandbox()
-        self._save_sandbox(free + max(0.0, amount), staked)
+    def topup_sandbox(self, amount: float = 100.0, network: NetworkId = "testnet") -> None:
+        free, staked = self._load_sandbox(network)
+        self._save_sandbox(free + max(0.0, amount), staked, network=network)
 
     async def get_live_free_tao(self, network: NetworkId, ss58_address: str) -> Optional[float]:
         """Read real live free TAO balance directly from Subtensor System::Account (cached 10s)."""
@@ -1500,9 +1526,9 @@ class SubtensorClient:
                 pubkey_to_ss58(bytes.fromhex(p.hotkey[2:])): p.alpha_rao / RAO for p in positions if p.netuid == netuid
             }
         else:
-            _, staked = self._load_sandbox()
+            _, staked = self._load_sandbox(network)
             alpha = staked.get(netuid, 0.0) / pool.alphaPrice if network == "testnet" else 0.0
-            shares = self._sandbox_validators().get(netuid, {})
+            shares = self._sandbox_validators(network).get(netuid, {})
             held = {hotkey: alpha * share for hotkey, share in shares.items()}
             rest = 1.0 - sum(shares.values())
             if validators and rest > 1e-6:
@@ -1551,7 +1577,7 @@ class SubtensorClient:
         return {n: round(v, 4) for n, v in listed.items() if v >= 0.005}, round(other, 4)
 
     async def get_wallet(self, network: NetworkId = "testnet") -> WalletState:
-        """Return either Testnet Sandbox wallet or selected local ~/.bittensor/wallets/<name> with live on-chain balance."""
+        """Return either the sandbox or selected local ~/.bittensor/wallets/<name> with live on-chain balance."""
         local_wallets = discover_local_wallets()
 
         if self._wallet_mode == "local":
@@ -1578,31 +1604,14 @@ class SubtensorClient:
                     custody="Local Coldkey",
                     stakedByNetuid=staked_map,
                     walletReady=self._sdk_available,
-                    keyStatus=self._key_status(chosen.name),
+                    keyStatus=self.key_status(chosen.name),
                     balancesLive=balances_live,
                     otherStakedTao=other_staked,
                     network=network,
                     availableLocalWallets=local_wallets,
                 )
 
-        sandbox_free, sandbox_staked = self._load_sandbox()
-
-        # On Finney Mainnet (Dry-Run), keep the sandbox free balance available for dry-run quotes
-        # while keeping staked positions separated per network.
-        if network == "finney":
-            return WalletState(
-                mode="sandbox",
-                walletName="sandbox",
-                address="5Grw...utQY",
-                fullAddress="5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY",
-                freeTao=round(sandbox_free, 4),
-                stakedTao=0.0,
-                custody="Testnet Sandbox",
-                stakedByNetuid={},
-                walletReady=True,
-                network=network,
-                availableLocalWallets=local_wallets,
-            )
+        sandbox_free, sandbox_staked = self._load_sandbox(network)
 
         # Stake on a subnet that is closed cannot be traded, so it is counted apart, as for a real wallet.
         try:
@@ -1619,7 +1628,7 @@ class SubtensorClient:
             freeTao=round(sandbox_free, 4),
             stakedTao=round(sum(sandbox_staked.values()), 4),
             otherStakedTao=round(closed, 4),
-            custody="Testnet Sandbox",
+            custody="Sandbox",
             stakedByNetuid=sandbox_staked,
             walletReady=True,
             network=network,
@@ -1713,7 +1722,7 @@ class SubtensorClient:
     ) -> tuple[Optional[str], int]:
         """
         Execute one slice on-chain (when dry_run=False and local coldkey is selected)
-        or run a non-custodial dry-run / testnet sandbox simulation.
+        or run a dry-run or sandbox simulation.
         Returns (extrinsic_hash_or_None, block_number).
         """
         if dry_run:
@@ -1757,7 +1766,7 @@ class SubtensorClient:
         block = await self.get_current_block(network)
         # Sandbox mode: update the local play-money ledger. Nothing is sent, so there is no hash.
         # No awaits between load and save, so two slices can never overwrite each other.
-        free, staked = self._load_sandbox()
+        free, staked = self._load_sandbox(network)
         source = netuid if from_netuid is None else from_netuid
         selling = direction in ("unstake", "validator") or from_netuid is not None
         available = staked.get(source, 0.0) if selling else free
@@ -1767,7 +1776,7 @@ class SubtensorClient:
                 f"Not enough stake on SN{source} for this slice." if selling else "Not enough free TAO for this slice."
             )
         amount_tao = min(amount_tao, available)
-        validators = self._sandbox_validators()
+        validators = self._sandbox_validators(network)
 
         def credit(nid: int) -> None:
             before = staked.get(nid, 0.0)
@@ -1795,5 +1804,5 @@ class SubtensorClient:
             free = max(0.0, free - amount_tao)
             credit(netuid)
 
-        self._save_sandbox(free, staked, validators)
+        self._save_sandbox(free, staked, validators, network=network)
         return None, block

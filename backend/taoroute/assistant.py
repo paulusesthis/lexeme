@@ -272,7 +272,7 @@ def build_server(
 
     @tool(READS)
     async def portfolio(network: Network) -> dict[str, Any]:
-        """What the active wallet holds and earns. The sandbox is play money, and only has stakes on testnet."""
+        """What the active wallet holds and earns. The sandbox is play money at live prices, with its own balance on each network."""
         use_active_wallet()
         wallet = await client.get_wallet(network)
         if not wallet.balancesLive:

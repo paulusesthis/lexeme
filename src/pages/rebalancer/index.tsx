@@ -1,12 +1,14 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react'
+import React, { useLayoutEffect, useMemo, useRef, useState } from 'react'
 
 import { AppShell } from '../../components/layout/AppShell'
+import { ConfirmMainnet, type MainnetOrder } from '../../components/trade/ConfirmMainnet'
 import { Button } from '../../components/ui/Button'
 import { LoadingState } from '../../components/ui/LogoLoader'
 import { EmptyState, Section } from '../../components/ui/Section'
 import { useTaoRoute } from '../../context/TaoRouteContext'
-import type { TargetWeight } from '../../data/mockData'
+import type { Job, TargetWeight } from '../../data/mockData'
 import { formatTao } from '../../lib/format'
+import { useOnChange } from '../../lib/useOnChange'
 import type { AppScreenProps } from '../../types/routes'
 import { AllocationPanel } from './components/AllocationPanel'
 import { ChangeList } from './components/ChangeList'
@@ -27,42 +29,36 @@ type Props = Partial<typeof args> & AppScreenProps
 /** Route: /app/rebalancer */
 export default function Rebalancer(props: Props) {
   const { state, network = 'testnet', onNetworkChange, onNavigate } = { ...args, ...props }
-  const { loading: loadingData, wallet, subnets, submitRebalance } = useTaoRoute()
-  const loading = loadingData || !wallet.balancesKnown
+  const { wallet, subnets, submitRebalance, realTao } = useTaoRoute()
+  const loading = !wallet.balancesKnown
 
   const hasStake = wallet.stakedTao >= 0.005
   const currentTargets = useMemo(() => targetsFromHoldings(wallet.stakedByNetuid), [wallet.stakedByNetuid])
   const defaultLiveTargets = useMemo(
-    () => (currentTargets.length > 0 ? currentTargets : topLiquidity(subnets)),
-    [currentTargets, subnets]
+    // Until the stake has been read, the deepest pools would only be a wrong guess.
+    () => (currentTargets.length > 0 ? currentTargets : loading ? [] : topLiquidity(subnets)),
+    [currentTargets, loading, subnets]
   )
 
   const [targets, setTargets] = useState<TargetWeight[]>(() => defaultLiveTargets)
   const [status, setStatus] = useState<PlanState>(() => statusFor(state))
+  const [confirming, setConfirming] = useState<MainnetOrder | null>(null)
+  const [dryRunJob, setDryRunJob] = useState<Job | null>(null)
   const [pending, setPending] = useState<PlanState | null>(null)
   const sending = useRef(false)
   const contextKey = `${wallet.mode}:${wallet.walletName}:${network}`
-  const lastContextRef = useRef(contextKey)
   const userEditedRef = useRef(false)
 
   // Re-sync targets when switching wallet/network, or when initial live data arrives before any user edit
-  useEffect(() => {
-    if (lastContextRef.current !== contextKey) {
-      lastContextRef.current = contextKey
-      userEditedRef.current = false
-      setTargets(defaultLiveTargets)
-      setStatus('draft')
-      return
-    }
-    if (!userEditedRef.current && defaultLiveTargets.length > 0) {
-      setTargets(defaultLiveTargets)
-    }
-  }, [contextKey, defaultLiveTargets])
-
-  // Finney is dry-run only, so nothing can be queued there.
-  useEffect(() => {
-    if (network === 'finney') setStatus((current) => (current === 'queued' ? 'draft' : current))
-  }, [network])
+  useOnChange(contextKey, () => {
+    userEditedRef.current = false
+    setTargets(defaultLiveTargets)
+    setStatus('draft')
+    setConfirming(null)
+  })
+  useLayoutEffect(() => {
+    if (!userEditedRef.current && defaultLiveTargets.length > 0) setTargets(defaultLiveTargets)
+  }, [defaultLiveTargets])
 
   const drift = buildDrift(targets, wallet.stakedByNetuid, wallet.stakedTao)
 
@@ -83,7 +79,30 @@ export default function Rebalancer(props: Props) {
     })
     sending.current = false
     setPending(null)
-    if (job) setStatus(dryRun ? 'dry-run' : 'queued')
+    if (!job) return
+    if (dryRun) setDryRunJob(job)
+    setStatus(dryRun ? 'dry-run' : 'queued')
+  }
+
+  /** Real TAO asks first. */
+  const execute = () => {
+    if (!realTao) return void run(false)
+    const moved = steps.reduce((sum, step) => sum + (step.action === 'Unstake' ? step.amountTao : 0), 0)
+    const names = (action: 'Unstake' | 'Stake') =>
+      steps.filter((step) => step.action === action).map((step) => `SN${step.netuid}`).join(', ')
+    setConfirming({
+      title: 'Rebalance with real TAO?',
+      rows: [
+        ['Wallet', `${wallet.walletName} (${wallet.address})`],
+        ['Moves', `about ${formatTao(moved)}`],
+        ['Out of', names('Unstake')],
+        ['Into', names('Stake')],
+        ['Validators', 'Recommended on each subnet'],
+        ['Costs about', formatTao(cost, cost < 0.1 ? 4 : 2)],
+      ],
+      action: 'Rebalance',
+      send: () => void run(false),
+    })
   }
 
   return (
@@ -114,10 +133,10 @@ export default function Rebalancer(props: Props) {
               total={totalPct(targets)}
               hasStake={hasStake}
               status={status}
+              dryRun={dryRunJob}
               pending={pending}
-              network={network}
               onDryRun={() => void run(true)}
-              onExecute={() => void run(false)}
+              onExecute={execute}
               onUseTestnet={() => onNetworkChange?.('testnet')}
               onViewJobs={() => onNavigate?.('/app/jobs')}
             />
@@ -168,6 +187,7 @@ export default function Rebalancer(props: Props) {
           </Section>
         </div>
       )}
+      <ConfirmMainnet order={confirming} onClose={() => setConfirming(null)} />
     </AppShell>
   )
 }

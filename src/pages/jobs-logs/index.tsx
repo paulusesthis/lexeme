@@ -48,8 +48,7 @@ export default function JobsLogs(props: Props) {
           className="w-full sm:w-auto"
           value={filter}
           onChange={setFilter}
-          // Few orders have a time limit, so its tab shows only once one has run out.
-          options={filters.filter(({ value }) => value !== 'expired' || filter === value || count(value) > 0).map(({ value, label }) => ({
+          options={filters.filter(({ value }) => !hiddenWhenEmpty.includes(value) || filter === value || count(value) > 0).map(({ value, label }) => ({
             value,
             label: (
               <>
@@ -104,6 +103,9 @@ export const args = {
 export const argTypes = {
   filter: { control: 'select', options: ['all', 'running', 'paused', 'completed', 'expired', 'aborted', 'dry-run'] },
 }
+
+/** Outcomes many wallets never have, so their tab shows up with the first one. */
+const hiddenWhenEmpty: Filter[] = ['expired', 'dry-run']
 
 const filters: { value: Filter; label: string }[] = [
   { value: 'all', label: 'All' },

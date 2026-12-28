@@ -1,6 +1,7 @@
 import React from 'react'
 import { ArrowRight } from 'lucide-react'
 
+import { DryRunResult } from '../../../components/trade/DryRunResult'
 import { SubnetPicker } from '../../../components/trade/SubnetPicker'
 import { ValidatorPicker } from '../../../components/trade/ValidatorPicker'
 import { Button } from '../../../components/ui/Button'
@@ -11,7 +12,7 @@ import { useTaoRoute } from '../../../context/TaoRouteContext'
 import { Range } from '../../../components/ui/Range'
 import { balanceError, formatBalance, roundDown, sliceError } from '../../../lib/balance'
 import { blocksToMinutes, formatDuration, formatMinutes, formatPrice } from '../../../lib/format'
-import { twapIntervals, twapTimeLimits, type NetworkId, type OnExpiry } from '../../../data/mockData'
+import { twapIntervals, twapTimeLimits, type Job, type NetworkId, type OnExpiry } from '../../../data/mockData'
 import { Toggle } from './Toggle'
 import type { Order, OrderState } from './types'
 
@@ -23,10 +24,10 @@ type Props = {
   /** The most of it this order can use, after network fees. */
   maxTao: number
   sliceCount: number
-  /** How many of them the price limit lets out now. */
-  goesNow: number
   alphaPrice: number
   status: OrderState
+  /** What the last dry run came back with. */
+  dryRun: Job | null
   /** The action being sent right now, if any. */
   pending: OrderState | null
   network: NetworkId
@@ -43,9 +44,9 @@ export function OrderBuilder({
   balanceTao,
   maxTao,
   sliceCount,
-  goesNow,
   alphaPrice,
   status,
+  dryRun,
   pending,
   network,
   onChange,
@@ -54,14 +55,16 @@ export function OrderBuilder({
   onUseTestnet,
   onViewJobs,
 }: Props) {
-  const { loading, wallet } = useTaoRoute()
+  const { loading, wallet, mainnetLive, dryRunReason } = useTaoRoute()
   const staking = order.side === 'stake'
   // Until the balance has been read there is nothing to compare against, and nothing to send.
   const known = !loading && Boolean(wallet.balancesKnown)
   const amountError = known ? balanceError(amountTao, balanceTao, maxTao, order.side) || sliceError(sliceCount) : ''
   const ready = known && amountTao > 0 && !amountError
   const limitPrice = alphaPrice * (1 + ((staking ? 1 : -1) * order.priceLimitPct) / 100)
-  const dryRunOnly = network === 'finney'
+  const dryRunOnly = dryRunReason !== ''
+  // The sandbox is already play money, so a rehearsal there would only be a second button.
+  const canDryRun = wallet.mode === 'local'
 
   return (
     <Card className="overflow-visible lg:sticky lg:top-20">
@@ -249,10 +252,12 @@ export function OrderBuilder({
       </div>
 
       <div className="border-t border-line p-4 sm:p-5">
-        <div className="grid grid-cols-2 gap-2">
-          <Button className="h-10 px-2 text-[13px] sm:text-sm" busy={pending === 'dry-run' && 'Checking'} disabled={!ready || pending !== null} onClick={onDryRun}>
-            Dry run
-          </Button>
+        <div className={canDryRun ? 'grid grid-cols-2 gap-2' : 'grid'}>
+          {canDryRun && (
+            <Button className="h-10 px-2 text-[13px] sm:text-sm" busy={pending === 'dry-run' && 'Checking'} disabled={!ready || pending !== null} onClick={onDryRun}>
+              Dry run
+            </Button>
+          )}
           <Button
             variant="primary"
             className="h-10 px-2 text-[13px] sm:text-sm"
@@ -273,19 +278,17 @@ export function OrderBuilder({
             </>
           ) : status === 'dry-run' ? (
             <>
-              <span className="text-ink">Dry run passed.</span>{' '}
-              {goesNow < sliceCount
-                ? `${goesNow} of ${sliceCount} slices fit your limit now, and the rest would wait.`
-                : `All ${sliceCount} slices stay under ${order.maxSlippagePct.toFixed(1)}%.`}{' '}
-              Nothing was signed.
+              <DryRunResult job={dryRun} />{' '}
+              {dryRun && <TextButton onClick={onViewJobs}>See it in Jobs</TextButton>}
             </>
           ) : dryRunOnly ? (
             <>
-              Mainnet is dry run only.{' '}
-              <TextButton onClick={onUseTestnet}>Switch to Testnet</TextButton>
+              {dryRunReason} {!mainnetLive && <TextButton onClick={onUseTestnet}>Switch to Testnet</TextButton>}
             </>
+          ) : canDryRun ? (
+            'A dry run works out every slice at live prices, and checks your key and balance. Nothing is sent.'
           ) : (
-            'A dry run checks every slice against live prices without sending anything.'
+            'You are in the sandbox, so this uses play money at live prices.'
           )}
         </div>
       </div>

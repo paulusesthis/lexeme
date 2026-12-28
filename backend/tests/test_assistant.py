@@ -93,7 +93,9 @@ def test_the_limit_comes_back_after_a_day(storage, monkeypatch):
 
 
 def test_a_refused_order_does_not_use_up_the_limit(storage, ask):
+    storage.set_state("active_wallet", {"mode": "local", "walletName": "main"})
     assert "Mainnet" in ask("place_order", limit=5, **{**STAKE, "network": "finney"}, amount_tao=5)
+    storage.set_state("active_wallet", {"mode": "sandbox"})
     assert "SN9" in ask("place_order", limit=5, **{**STAKE, "netuid": 9}, amount_tao=5)
     assert storage.list_jobs() == []
     assert ask("place_order", limit=5, **STAKE, amount_tao=5)["left_today_tao"] == 0

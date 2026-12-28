@@ -3,10 +3,10 @@ from __future__ import annotations
 import asyncio
 import logging
 import math
-from typing import Optional
+from typing import Optional, Sequence
 
 from .amm import passes_limit, plan_rebalance, price_after, price_impact_pct, price_limit, quote_trade, walk_pool
-from .config import DEMO_KEPT_JOBS, DEMO_MAX_ACTIVE, MAX_SLICES, NetworkId, mainnet_enabled, public_demo
+from .config import DEMO_KEPT_JOBS, DEMO_MAX_ACTIVE, MAX_SLICES, SLICE_FEE_TAO, NetworkId, mainnet_enabled, public_demo
 from .errors import (
     ChainUnavailable,
     InvalidOrder,
@@ -184,7 +184,7 @@ class ExecutionEngine:
             )
             self.storage.set_in_flight(job.id, 0)  # Only once the job is safely paused
             return
-        if not job.dryRun:
+        if self._is_real(job.dryRun, wallet_key):
             require_live_allowed(job.network)
         block = await self.client.get_live_block(job.network)
         limit = job.priceLimit
@@ -353,6 +353,10 @@ class ExecutionEngine:
                 direction = "stake" if w.kind == "limit-stake" else "unstake"
                 is_instant = w.executionMode == "instant"
                 try:
+                    hotkey = await self._still_available(w)
+                    # Looked at last, with nothing to wait for before the order is placed for this same wallet.
+                    if self.client.wallet_key != wallet_key:
+                        raise WalletSwitched("The selected wallet changed, so the watcher keeps waiting.")
                     await self.submit_twap(
                         TwapRequest(
                             network=w.network,
@@ -364,7 +368,7 @@ class ExecutionEngine:
                             intervalBlocks=1 if is_instant else 10,
                             autoPause=not is_instant,
                             dryRun=w.dryRun,
-                            hotkeySs58=await self._still_available(w),
+                            hotkeySs58=hotkey,
                         ),
                         job_type="Limit",
                         action_label=f"{w.kind.replace('-', ' ').capitalize()} ({'Instant' if is_instant else 'TWAP'})",
@@ -397,8 +401,7 @@ class ExecutionEngine:
     ) -> Job:
         # Taken before any waiting, so the job belongs to the wallet that placed it.
         wallet_key = self.client.wallet_key
-        if not req.dryRun:
-            require_live_allowed(req.network)
+        self._require_allowed(req, wallet_key)
         self._limit_demo(wallet_key)
         quote = await self.get_quote(
             req.network,
@@ -434,6 +437,15 @@ class ExecutionEngine:
             held = await self._sellable(req.network, wallet_key)
             specs = self._plan_sale(held, req.netuid, req.amountTao, quote.slices, quote.alphaPrice, {"direction": "unstake"})
             require_slices(len(specs))
+        problem = None
+        if req.dryRun:
+            staking = req.direction == "stake"
+            problem = await self._blocker(
+                req.network,
+                wallet_key,
+                spend_tao=req.amountTao + quote.slices * SLICE_FEE_TAO if staking else 0.0,
+                sales=[] if staking else [(req.netuid, req.amountTao, quote.alphaPrice)],
+            )
         self._require_wallet(wallet_key)
         job_id = self.storage.next_job_id()
         action = action_label or ("Stake" if req.direction == "stake" else "Unstake")
@@ -477,6 +489,7 @@ class ExecutionEngine:
             priceLimit=limit,
             expiresAtBlock=block + req.expireBlocks if limit is not None else None,
             onExpiry=req.onExpiry,
+            pauseReason=problem,
             log=log,
         )
         return self._start(job, specs, wallet_key)
@@ -484,6 +497,34 @@ class ExecutionEngine:
     @staticmethod
     def _is_real(dry_run: bool, wallet_key: str) -> bool:
         return is_local(wallet_key) and not dry_run
+
+    async def _blocker(
+        self, network: NetworkId, wallet_key: str, spend_tao: float = 0.0, sales: Sequence[tuple[int, float, float]] = ()
+    ) -> Optional[str]:
+        """
+        Why the wallet could not carry out a dry run for real, or None. `sales` is (netuid, TAO, price) each.
+        Only for a real wallet, where it may trade: the sandbox has no key, and mainnet is locked by default.
+        """
+        if not is_local(wallet_key) or (network == "finney" and not mainnet_enabled()):
+            return None
+        name = wallet_key.removeprefix("local:")
+        try:
+            # The CLI and the assistant cannot see whether the backend, which signs, has a locked key open.
+            if self._running or self.client.key_status(name) != "locked":
+                self.client.check_key(network, name)
+            if spend_tao > 0:
+                free = await self.client.get_live_free_tao(network, self.client.address_of(name))
+                if free is None:
+                    raise ChainUnavailable("Your balance could not be read from the chain.")
+                if spend_tao > free + 0.0001:
+                    raise InvalidOrder(f"You have {free:.4f} TAO free, and this needs about {spend_tao:.4f} with network fees.")
+            if sales:
+                held = await self._sellable(network, wallet_key)
+                for netuid, amount_tao, price in sales:
+                    self._plan_sale(held, netuid, amount_tao, 1, price, {})
+        except LexemeError as exc:
+            return str(exc)
+        return None
 
     async def _choose_validator(
         self, network: NetworkId, netuid: int, hotkey: Optional[str], live: bool
@@ -515,6 +556,18 @@ class ExecutionEngine:
     def _require_wallet(self, wallet_key: str) -> None:
         if self.client.wallet_key != wallet_key:
             raise WalletSwitched("The selected wallet changed, so the order was not placed. Try again.")
+
+    def _require_allowed(
+        self, req: TwapRequest | RebalanceExecuteRequest | ValidatorChangeRequest | WatcherCreate, wallet_key: str
+    ) -> None:
+        """
+        Refuse an order meant for another wallet, so play money can never turn into real TAO. Then refuse one
+        this wallet may not sign, rather than pause it at its first slice. The sandbox never signs anything.
+        """
+        if req.wallet and req.wallet != (wallet_key if is_local(wallet_key) else "sandbox"):
+            raise WalletSwitched("Another wallet has been selected since, so this was not placed. Check it and try again.")
+        if self._is_real(req.dryRun, wallet_key):
+            self.client.require_mainnet_key(req.network, wallet_key.removeprefix("local:"))
 
     def _limit_demo(self, wallet_key: str) -> None:
         """The hosted demo is open to anyone, so keep each visitor's share of it bounded."""
@@ -575,8 +628,7 @@ class ExecutionEngine:
 
     async def submit_rebalance(self, req: RebalanceExecuteRequest) -> Job:
         wallet_key = self.client.wallet_key
-        if not req.dryRun:
-            require_live_allowed(req.network)
+        self._require_allowed(req, wallet_key)
         self._limit_demo(wallet_key)
         plan = await self.build_rebalance_plan(req)
         if plan.totalStakedTao <= 0:
@@ -591,10 +643,18 @@ class ExecutionEngine:
         self._require_wallet(wallet_key)
 
         real = self._is_real(req.dryRun, wallet_key)
-        destinations = {
-            netuid: await self._choose_validator(req.network, netuid, None, live=real)
-            for netuid in {leg.toNetuid for leg in plan.legs}
-        }
+        at_once = asyncio.Semaphore(3)  # Each subnet not read lately opens its own connection to the public node.
+
+        async def destination(netuid: int) -> Optional[Validator]:
+            async with at_once:
+                return await self._choose_validator(req.network, netuid, None, live=real)
+
+        into_netuids = sorted({leg.toNetuid for leg in plan.legs})
+        destinations = dict(zip(into_netuids, await asyncio.gather(*map(destination, into_netuids))))
+        problem = None
+        if req.dryRun:
+            sales = [(leg.fromNetuid, leg.amountTao, pool_map[leg.fromNetuid].alphaPrice) for leg in plan.legs]
+            problem = await self._blocker(req.network, wallet_key, sales=sales)
         self._require_wallet(wallet_key)
 
         slice_specs: list[dict] = []
@@ -657,6 +717,7 @@ class ExecutionEngine:
             maxSlippagePct=req.maxSlippagePct,
             autoPause=True,
             dryRun=req.dryRun,
+            pauseReason=problem,
             createdAt=utc_now(),
             log=log,
         )
@@ -665,8 +726,7 @@ class ExecutionEngine:
     async def submit_validator_change(self, req: ValidatorChangeRequest) -> Job:
         """Move everything held with one validator to another on the same subnet, without unstaking it."""
         wallet_key = self.client.wallet_key
-        if not req.dryRun:
-            require_live_allowed(req.network)
+        self._require_allowed(req, wallet_key)
         self._limit_demo(wallet_key)
         netuid = req.netuid
         pool = require_pool(await self.client.get_live_pools(req.network), netuid)
@@ -691,6 +751,7 @@ class ExecutionEngine:
         if busy:
             # A sale is planned validator by validator, so moving the stake would break it.
             raise InvalidOrder(f"{busy.label} is still trading on SN{netuid}. Let it finish or abort it first.")
+        problem = await self._blocker(req.network, wallet_key) if req.dryRun else None
         block = await self.client.get_live_block(req.network)
         self._require_wallet(wallet_key)
         holding = found[0]
@@ -719,14 +780,14 @@ class ExecutionEngine:
             createdAt=utc_now(),
             validatorHotkey=to.hotkey,
             validatorName=to.name,
+            pauseReason=problem,
             log=[simulated] if req.dryRun else [],
         )
         return self._start(job, [spec], wallet_key)
 
     async def create_watcher(self, req: WatcherCreate) -> Watcher:
         wallet_key = self.client.wallet_key
-        if not req.dryRun:
-            require_live_allowed(req.network)
+        self._require_allowed(req, wallet_key)
         self._limit_demo(wallet_key)
         # Better to refuse now than when the price finally gets there.
         quote = await self.get_quote(req.network, req.netuid, req.amountTao, req.maxSlippagePct)

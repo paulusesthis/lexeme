@@ -64,6 +64,9 @@ export type WalletResponse = {
   availableLocalWallets: LocalWalletInfo[]
 }
 
+/** Where an order goes, and the wallet it is meant for: "sandbox" or "local:<name>". Refused if another one is selected by then. */
+type OrderFor = { network: NetworkId; wallet: string }
+
 const API_BASE = ((import.meta.env.VITE_API_URL as string | undefined) ?? '').replace(/\/$/, '')
 
 const VISITOR_KEY = 'lexeme:visitor'
@@ -110,7 +113,7 @@ export const api = {
     request<HoldingResponse[]>(`/api/holdings?netuid=${netuid}&network=${network}`),
   /** Net APY the wallet earns on each subnet it holds, from the validators its stake is with. Null if unread. */
   getHeldApy: (network: NetworkId) => request<Record<number, number | null>>(`/api/holdings/apy?network=${network}`),
-  changeValidator: (body: { network: NetworkId; netuid: number; fromHotkey: string; toHotkey: string; dryRun: boolean }) =>
+  changeValidator: (body: OrderFor & { netuid: number; fromHotkey: string; toHotkey: string; dryRun: boolean }) =>
     request<Job>('/api/validators/change', { method: 'POST', body: JSON.stringify(body) }),
   getWallet: (network: NetworkId) => request<WalletResponse>(`/api/wallet?network=${network}`),
   selectWallet: (body: { mode: 'sandbox' | 'local'; walletName?: string }, network: NetworkId) =>
@@ -131,8 +134,7 @@ export const api = {
   getJobs: (network: NetworkId) => request<Job[]>(`/api/jobs?network=${network}`),
   getWatchers: (network: NetworkId) => request<Watcher[]>(`/api/watchers?network=${network}`),
 
-  submitTwap: (body: {
-    network: NetworkId
+  submitTwap: (body: OrderFor & {
     direction: 'stake' | 'unstake'
     netuid: number
     amountTao: number
@@ -151,8 +153,7 @@ export const api = {
   resumeJob: (id: string) => request<Job>(`/api/jobs/${id}/resume`, { method: 'POST' }),
   abortJob: (id: string) => request<Job>(`/api/jobs/${id}/abort`, { method: 'POST' }),
 
-  createWatcher: (body: {
-    network: NetworkId
+  createWatcher: (body: OrderFor & {
     kind: WatcherKind
     netuid: number
     targetPrice: number
@@ -167,8 +168,7 @@ export const api = {
   resumeWatcher: (id: string) => request<Watcher>(`/api/watchers/${id}/resume`, { method: 'POST' }),
   deleteWatcher: (id: string) => request<{ deleted: boolean }>(`/api/watchers/${id}`, { method: 'DELETE' }),
 
-  submitRebalance: (body: {
-    network: NetworkId
+  submitRebalance: (body: OrderFor & {
     targets: TargetWeight[]
     maxSlippagePct: number
     intervalBlocks: number

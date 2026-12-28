@@ -88,6 +88,7 @@ def test_new_orders_need_live_prices_and_a_real_subnet(engine, chain):
 
 
 def test_live_mainnet_is_refused_everywhere(engine, chain, storage):
+    chain._wallet_mode = "local"
     with pytest.raises(MainnetLocked):
         run(engine.submit_twap(order(network="finney")))
     with pytest.raises(MainnetLocked):
@@ -99,7 +100,8 @@ def test_live_mainnet_is_refused_everywhere(engine, chain, storage):
     assert run(engine.submit_twap(order(network="finney", dryRun=True))).status == "dry-run"
 
 
-def test_a_mainnet_job_already_in_the_database_is_paused(engine, storage, monkeypatch):
+def test_a_mainnet_job_already_in_the_database_is_paused(engine, chain, storage, monkeypatch):
+    chain._wallet_mode = "local"
     monkeypatch.setenv("LEXEME_ALLOW_MAINNET", "1")
     job = run(engine.submit_twap(order(network="finney")))
     monkeypatch.delenv("LEXEME_ALLOW_MAINNET")

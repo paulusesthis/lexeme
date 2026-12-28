@@ -1,7 +1,8 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 import { SubnetPicker } from '../../../components/trade/SubnetPicker'
-import { ValidatorPicker } from '../../../components/trade/ValidatorPicker'
+import { ConfirmMainnet, type MainnetOrder } from '../../../components/trade/ConfirmMainnet'
+import { shortKey, ValidatorPicker } from '../../../components/trade/ValidatorPicker'
 import { Button } from '../../../components/ui/Button'
 import { Card } from '../../../components/ui/Card'
 import { Field, Input } from '../../../components/ui/Field'
@@ -11,6 +12,7 @@ import { cn } from '../../../lib/cn'
 import { balanceError, formatBalance, roundDown, sliceError, stakeable, stakeableInSlices } from '../../../lib/balance'
 import { changeTone, formatChange, formatPrice, formatSigned, formatTao, subnetLabel } from '../../../lib/format'
 import { quoteTrade } from '../../../lib/trade'
+import { useOnChange } from '../../../lib/useOnChange'
 import { exampleTrade, startingAmount, type NetworkId, type Watcher, type WatcherExecutionMode, type WatcherKind } from '../../../data/mockData'
 import type { TradeDraft } from '../../../types/routes'
 
@@ -36,7 +38,8 @@ function readLastNetuid(fallback: number): number {
 }
 
 export function CreateWatcher({ initialKind, trade, network, onCreate }: Props) {
-  const { loading, subnets, getSubnet, wallet } = useTaoRoute()
+  const { loading, subnets, getSubnet, wallet, dryRunReason, realTao } = useTaoRoute()
+  const [confirming, setConfirming] = useState<MainnetOrder | null>(null)
   const known = !loading && Boolean(wallet.balancesKnown)
   const [kind, setKind] = useState(initialKind)
   const [netuid, setNetuid] = useState(() => readLastNetuid(trade?.netuid ?? exampleTrade.netuid))
@@ -48,9 +51,12 @@ export function CreateWatcher({ initialKind, trade, network, onCreate }: Props) 
   const mostStakeable = (subnetId: number) =>
     stakeableInSlices(wallet.freeTao, getSubnet(subnetId).liquidityTao, exampleTrade.maxSlippagePct, wallet)
   // Staking starts at the size carried from the last page, never the whole balance. Unstaking starts at the full position.
+  // Blank until the balance is known, since any number before that would be a guess.
   const suggested = (orderSide: 'stake' | 'unstake', subnetId: number) =>
-    orderSide === 'stake' ? Math.min(startingAmount(trade?.amountTao), mostStakeable(subnetId)) : roundDown(wallet.stakedByNetuid[subnetId] ?? 0)
-  const [amount, setAmount] = useState(() => String(suggested(watcherKinds[initialKind].side, readLastNetuid(trade?.netuid ?? exampleTrade.netuid))))
+    !wallet.balancesKnown
+      ? ''
+      : String(orderSide === 'stake' ? Math.min(startingAmount(trade?.amountTao), mostStakeable(subnetId)) : roundDown(wallet.stakedByNetuid[subnetId] ?? 0))
+  const [amount, setAmount] = useState(() => suggested(watcherKinds[initialKind].side, readLastNetuid(trade?.netuid ?? exampleTrade.netuid)))
   const [slippage, setSlippage] = useState(String(exampleTrade.maxSlippagePct))
   const [executionMode, setExecutionMode] = useState<WatcherExecutionMode>('twap')
   const [confirmation, setConfirmation] = useState('')
@@ -69,23 +75,36 @@ export function CreateWatcher({ initialKind, trade, network, onCreate }: Props) 
     }
   }, [netuid])
 
-  useEffect(() => {
-    if (!known || userEditedAmount.current) return
-    setAmount(String(suggested(side, netuid)))
-  }, [known, network, side, netuid, wallet.freeTao, wallet.stakedByNetuid])
+  // An amount belongs to one wallet on one network, and a target price to one network.
+  const contextKey = `${wallet.mode}:${wallet.walletName}:${network}`
+  useOnChange(contextKey, () => {
+    userEditedAmount.current = false
+    setAmount('')
+    setConfirmation('')
+    setConfirming(null)
+  })
+  useOnChange(network, () => {
+    userEditedTarget.current = false
+  })
+
+  // Suggest an amount as soon as the balance and the pool are known, unless the user typed one.
+  useLayoutEffect(() => {
+    if (subnets.length === 0 || !wallet.balancesKnown || userEditedAmount.current) return
+    setAmount(suggested(side, netuid))
+  }, [contextKey, wallet.balancesKnown, side, netuid, wallet.freeTao, wallet.stakedByNetuid, subnets.length > 0])
 
   // The remembered subnet may have no pool on this network.
-  useEffect(() => {
-    if (!loading && subnets.length > 0 && !subnets.some((s) => s.netuid === netuid)) setNetuid(subnets[0].netuid)
-  }, [loading, subnets, netuid])
+  useLayoutEffect(() => {
+    if (subnets.length > 0 && !subnets.some((s) => s.netuid === netuid)) setNetuid(subnets[0].netuid)
+  }, [subnets, netuid])
 
   // A validator belongs to one subnet on one network.
   useEffect(() => setValidator(null), [netuid, network])
 
   // Until the user picks a target, keep it a set distance from the live price, which loads after this form.
-  useEffect(() => {
-    if (!userEditedTarget.current) setTarget(priceAt(spot, watcherKinds[kind].defaultPct))
-  }, [spot, kind])
+  useLayoutEffect(() => {
+    if (!userEditedTarget.current) setTarget(spot > 0 ? priceAt(spot, watcherKinds[kind].defaultPct) : '')
+  }, [spot, kind, network])
 
   const targetPrice = Number(target)
   const amountTao = Number(amount)
@@ -123,8 +142,7 @@ export function CreateWatcher({ initialKind, trade, network, onCreate }: Props) 
   const quote = invalid ? null : quoteTrade(subnet.liquidityTao, amountTao, { maxSlippagePct: isInstant ? 20 : maxSlippagePct })
   const slices = !quote ? 0 : isInstant ? 1 : quote.slices
 
-  const submit = async (event: React.FormEvent) => {
-    event.preventDefault()
+  const create = async () => {
     if (invalid || creating) return
     setCreating(true)
     const created = await onCreate({
@@ -135,12 +153,36 @@ export function CreateWatcher({ initialKind, trade, network, onCreate }: Props) 
       maxSlippagePct,
       executionMode,
       hotkeySs58: side === 'stake' ? (validator ?? undefined) : undefined,
+      dryRun: dryRunReason !== '',
     })
     setCreating(false)
     if (!created) return
     setConfirmation(
-      `Watching ${subnetLabel(subnet)}.${network === 'finney' ? ' Mainnet is dry run only, so nothing will be sent.' : ''}`
+      `Watching ${subnetLabel(subnet)}.${dryRunReason && ` ${dryRunReason} Nothing will be sent.`}`
     )
+  }
+
+  /** Real TAO asks first. This is the only time, as the order goes out by itself later. */
+  const submit = (event: React.FormEvent) => {
+    event.preventDefault()
+    if (invalid || creating) return
+    if (!realTao) return void create()
+    const rows: MainnetOrder['rows'] = [
+      ['Wallet', `${wallet.walletName} (${wallet.address})`],
+      ['Order', label],
+      ['Subnet', subnetLabel(subnet)],
+      ['When the price', `${direction === 'up' ? 'rises' : 'falls'} to ${formatPrice(targetPrice)} TAO`],
+      [side === 'stake' ? 'Stake' : 'Unstake', formatBalance(amountTao)],
+    ]
+    if (side === 'stake') rows.push(['Validator', validator ? shortKey(validator) : 'The recommended one at that time'])
+    rows.push(['Sent', isInstant ? 'All at once' : `In slices, under ${maxSlippagePct}% slippage each`])
+    setConfirming({
+      title: 'Watch with real TAO?',
+      rows,
+      note: 'When the price gets there, Lexeme sends this without asking again. It has to be running, with your wallet unlocked.',
+      action: 'Create watcher',
+      send: () => void create(),
+    })
   }
 
   const changeKind = (next: WatcherKind) => {
@@ -148,7 +190,7 @@ export function CreateWatcher({ initialKind, trade, network, onCreate }: Props) 
     userEditedAmount.current = false
     userEditedTarget.current = false
     setKind(next)
-    setAmount(String(suggested(watcherKinds[next].side, netuid)))
+    setAmount(suggested(watcherKinds[next].side, netuid))
     setTarget(priceAt(spot, watcherKinds[next].defaultPct))
     setConfirmation('')
   }
@@ -161,7 +203,7 @@ export function CreateWatcher({ initialKind, trade, network, onCreate }: Props) 
 
   return (
     <Card className="overflow-visible lg:sticky lg:top-20">
-      <form onSubmit={(event) => void submit(event)} onChange={() => setConfirmation('')}>
+      <form onSubmit={submit} onChange={() => setConfirmation('')}>
         <div className="flex flex-col gap-5 p-4 sm:p-5">
           <Segmented
             label="Order type"
@@ -196,7 +238,7 @@ export function CreateWatcher({ initialKind, trade, network, onCreate }: Props) 
                 setTarget(priceAt(getSubnet(next).alphaPrice, pct))
                 if (side === 'unstake') {
                   userEditedAmount.current = false
-                  setAmount(String(suggested(side, next)))
+                  setAmount(suggested(side, next))
                 }
               }}
             />
@@ -343,6 +385,7 @@ export function CreateWatcher({ initialKind, trade, network, onCreate }: Props) 
           </Button>
         </div>
       </form>
+      <ConfirmMainnet order={confirming} onClose={() => setConfirming(null)} />
     </Card>
   )
 }
