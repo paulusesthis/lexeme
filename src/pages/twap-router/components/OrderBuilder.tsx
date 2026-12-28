@@ -53,7 +53,7 @@ export function OrderBuilder({
   onStart,
   onViewJobs,
 }: Props) {
-  const { loading, wallet, dryRunReason } = useTaoRoute()
+  const { loading, wallet, dryRunReason, needsUnlock, setWalletOpen } = useTaoRoute()
   const staking = order.side === 'stake'
   // Until the balance has been read there is nothing to compare against, and nothing to send.
   const known = !loading && Boolean(wallet.balancesKnown)
@@ -262,10 +262,10 @@ export function OrderBuilder({
             variant="primary"
             className="h-10 px-2 text-[13px] sm:text-sm"
             busy={pending === 'started' && 'Starting'}
-            disabled={!ready || dryRunOnly || status === 'started' || pending !== null}
-            onClick={onStart}
+            disabled={!needsUnlock && (!ready || dryRunOnly || status === 'started' || pending !== null)}
+            onClick={needsUnlock ? () => setWalletOpen(true) : onStart}
           >
-            {status === 'started' ? 'TWAP started' : 'Start TWAP'}
+            {needsUnlock ? 'Unlock wallet' : status === 'started' ? 'TWAP started' : 'Start TWAP'}
           </Button>
         </div>
         <div role="status" className="mt-3 text-[13px] leading-5 text-muted">
@@ -281,6 +281,8 @@ export function OrderBuilder({
               <DryRunResult job={dryRun} />{' '}
               {dryRun && <TextButton onClick={onViewJobs}>See it in Jobs</TextButton>}
             </>
+          ) : needsUnlock ? (
+            'Unlock your wallet to place orders. You only do this once each time Lexeme starts.'
           ) : dryRunOnly ? (
             `${dryRunReason} Try any amount, nothing is sent.`
           ) : canDryRun ? (

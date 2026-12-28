@@ -104,6 +104,10 @@ type TaoRouteContextValue = {
   dryRunReason: string
   /** Orders here spend real TAO, so they are confirmed first. */
   realTao: boolean
+  /** The wallet could place orders here once its passphrase is entered. Order buttons open the wallet window instead. */
+  needsUnlock: boolean
+  walletOpen: boolean
+  setWalletOpen: (open: boolean) => void
   jobs: Job[]
   watchers: Watcher[]
   /** False while the backend is only able to show sample prices. */
@@ -232,6 +236,7 @@ export function TaoRouteProvider({
       availableLocalWallets: [],
     }
   )
+  const [walletOpen, setWalletOpen] = useState(false)
   const [jobData, setJobs] = useState<Job[]>(initialCache?.jobs ?? [])
   const [watcherData, setWatchers] = useState<Watcher[]>(initialCache?.watchers ?? [])
   const [actionError, setActionError] = useState<string | null>(null)
@@ -523,6 +528,7 @@ export function TaoRouteProvider({
   const ownOnMainnet = network === 'finney' && wallet.mode === 'local'
   const dryRunReason = !ownOnMainnet ? '' : mainnetLive ? mainnetBlock(wallet) : 'Real orders are locked on mainnet, so you can only do a dry run.'
   const realTao = ownOnMainnet && !dryRunReason
+  const needsUnlock = wallet.mode === 'local' && wallet.keyStatus === 'locked' && (network === 'testnet' || mainnetLive)
   /** Sent with every order, so it is refused if another wallet was selected in the meantime. */
   const walletKey = wallet.mode === 'local' ? `local:${wallet.walletName}` : 'sandbox'
 
@@ -545,6 +551,9 @@ export function TaoRouteProvider({
         mainnetLive,
         dryRunReason,
         realTao,
+        needsUnlock,
+        walletOpen,
+        setWalletOpen,
         jobs,
         watchers,
         pricesLive,

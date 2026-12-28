@@ -24,7 +24,7 @@ type Props = {
 /** Bottom of the target panel: run the plan, or say what is stopping it. */
 export function PlanActions({ stepCount, total, hasStake, status, dryRun, pending, ...on }: Props) {
   const ready = hasStake && total === 100 && stepCount > 0
-  const { wallet, dryRunReason } = useTaoRoute()
+  const { wallet, dryRunReason, needsUnlock, setWalletOpen } = useTaoRoute()
   const dryRunOnly = dryRunReason !== ''
   // The sandbox is already play money, so a rehearsal there would only be a second button.
   const canDryRun = wallet.mode === 'local'
@@ -46,10 +46,10 @@ export function PlanActions({ stepCount, total, hasStake, status, dryRun, pendin
           variant="primary"
           className="h-10 px-2"
           busy={pending === 'queued' && 'Starting'}
-          disabled={!ready || dryRunOnly || status === 'queued' || pending !== null}
-          onClick={on.onExecute}
+          disabled={!needsUnlock && (!ready || dryRunOnly || status === 'queued' || pending !== null)}
+          onClick={needsUnlock ? () => setWalletOpen(true) : on.onExecute}
         >
-          {status === 'queued' ? 'Rebalance started' : 'Rebalance'}
+          {needsUnlock ? 'Unlock wallet' : status === 'queued' ? 'Rebalance started' : 'Rebalance'}
         </Button>
       </div>
       <p role="status" className="mt-3 text-[13px] leading-5 text-muted">
@@ -71,6 +71,8 @@ export function PlanActions({ stepCount, total, hasStake, status, dryRun, pendin
             <DryRunResult job={dryRun} />{' '}
             <TextButton onClick={on.onViewJobs}>See it in Jobs</TextButton>
           </>
+        ) : needsUnlock ? (
+          'Unlock your wallet to place orders. You only do this once each time Lexeme starts.'
         ) : dryRunOnly ? (
           dryRunReason
         ) : canDryRun ? (

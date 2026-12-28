@@ -15,7 +15,7 @@ type Props = Pick<AppScreenProps, 'network' | 'onNetworkChange' | 'onNavigate'> 
 
 /** Page title and content width shared by all five app pages (top bar is mounted persistently in App.tsx). */
 export function AppShell({ title, description, actions, children }: Props) {
-  const { loading, offline, pricesLive, wallet, realTao, actionError, clearActionError } = useTaoRoute()
+  const { loading, offline, pricesLive, wallet, realTao, needsUnlock, setWalletOpen, jobs, watchers, actionError, clearActionError } = useTaoRoute()
   const warning = offline
     ? 'Cannot reach the Lexeme backend. If you run it yourself, start it with “lexeme serve”. This page reconnects on its own.'
     : loading
@@ -25,6 +25,12 @@ export function AppShell({ title, description, actions, children }: Props) {
         : !wallet.balancesLive
           ? 'Your balances could not be read from the chain just now, so they may be out of date. Trying again.'
           : null
+
+  // Easy to miss after a restart, and a stop-loss that cannot sign does not sell.
+  const heldByLock =
+    needsUnlock &&
+    !warning &&
+    (watchers.some((w) => w.status === 'watching' && !w.dryRun) || jobs.some((job) => job.status === 'running'))
 
   return (
     <main className="mx-auto max-w-[1248px] px-4 pb-24 pt-8 sm:px-6 sm:pt-12">
@@ -56,6 +62,21 @@ export function AppShell({ title, description, actions, children }: Props) {
         >
           {warning}
         </p>
+      )}
+      {heldByLock && (
+        <div
+          role="status"
+          className="mb-4 flex items-center justify-between gap-4 rounded-xl border border-amber-400/25 bg-amber-400/[0.07] px-4 py-3 text-[13px] leading-5 text-amber-200"
+        >
+          <span className="min-w-0 text-pretty">Your wallet is locked, so your active orders cannot be sent.</span>
+          <button
+            type="button"
+            onClick={() => setWalletOpen(true)}
+            className="shrink-0 font-medium text-ink underline decoration-line-strong underline-offset-4 transition-colors hover:decoration-ink"
+          >
+            Unlock
+          </button>
+        </div>
       )}
       {children}
     </main>

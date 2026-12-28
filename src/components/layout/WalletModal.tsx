@@ -31,6 +31,13 @@ export function WalletModal({ open, onClose }: Props) {
     return () => window.removeEventListener('keydown', onKey)
   }, [open, onClose])
 
+  // Never keep a half-typed passphrase after the window closes.
+  useEffect(() => {
+    if (open) return
+    setPassphrase('')
+    setUnlockError('')
+  }, [open])
+
   if (!open) return null
 
   const choose = async (mode: 'sandbox' | 'local', name?: string) => {
@@ -46,6 +53,7 @@ export function WalletModal({ open, onClose }: Props) {
     setUnlockError('')
     try {
       await unlockWallet(wallet.walletName, passphrase)
+      onClose()
     } catch (error) {
       setUnlockError(error instanceof Error ? error.message : 'Could not unlock this wallet.')
     }
@@ -145,6 +153,7 @@ export function WalletModal({ open, onClose }: Props) {
                             <Input
                               id="wallet-passphrase"
                               type="password"
+                              autoFocus
                               autoComplete="off"
                               value={passphrase}
                               aria-invalid={Boolean(unlockError)}

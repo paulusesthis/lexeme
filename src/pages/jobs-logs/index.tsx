@@ -18,7 +18,7 @@ type Props = AppScreenProps & Partial<typeof args>
 /** Route: /app/jobs */
 export default function JobsLogs(props: Props) {
   const { network, onNetworkChange, onNavigate, filter: filterArg } = { ...args, ...props }
-  const { loading, jobs, updateJobStatus } = useTaoRoute()
+  const { loading, jobs, updateJobStatus, needsUnlock, setWalletOpen } = useTaoRoute()
   const [filter, setFilter] = useState<Filter>(filterArg as Filter)
   const [openId, setOpenId] = useState<string | null>(null)
 
@@ -31,6 +31,8 @@ export default function JobsLogs(props: Props) {
   const label = filters.find((option) => option.value === filter)?.label ?? ''
 
   const setStatus = (id: string, status: JobStatus) => {
+    // Resuming with a locked wallet would only pause it again.
+    if (needsUnlock && status === 'running') return setWalletOpen(true)
     void updateJobStatus(id, status)
   }
 

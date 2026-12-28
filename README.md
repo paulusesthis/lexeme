@@ -315,7 +315,7 @@ Every route and its fields are described at `/openapi.json`, using the same toke
 
 ## Security
 
-- **Your key stays with you.** It is encrypted with your passphrase (Argon2id and XSalsa20-Poly1305) in `~/.bittensor/wallets/` and only decrypted in memory. After a restart, live orders wait for you to unlock the wallet.
+- **Your key stays with you.** It is encrypted with your passphrase (Argon2id and XSalsa20-Poly1305) in `~/.bittensor/wallets/` and only decrypted in memory. After a restart, unlock the wallet once so Lexeme can sign again. Until you do, the web terminal warns you, and an order that comes due is paused instead of sent.
 - **Mainnet is locked by default.** Live mainnet orders need `LEXEME_ALLOW_MAINNET=1` and an encrypted key, and the web terminal asks you to confirm each one. An unencrypted key can only do dry runs there. The sandbox trades play money, so it is never locked.
 - **The local API is protected.** It checks the token, host and origin of each request, so other websites cannot place orders through it.
 - **The live demo cannot sign.** It has no wallets, and each visitor gets a separate sandbox.

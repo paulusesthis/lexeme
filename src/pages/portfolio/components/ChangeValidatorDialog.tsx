@@ -49,7 +49,7 @@ export function ChangeValidatorDialog({ netuid, onClose, onViewJobs }: Props) {
 }
 
 function Form({ netuid, onClose, onViewJobs }: Props & { netuid: number }) {
-  const { network, getSubnet, changeValidator, dryRunReason, realTao } = useTaoRoute()
+  const { network, getSubnet, changeValidator, dryRunReason, realTao, needsUnlock, setWalletOpen } = useTaoRoute()
   const { loading, list } = useValidators(netuid, network)
   const [held, setHeld] = useState<HoldingResponse[] | null>(null)
   const [from, setFrom] = useState<string | null>(null)
@@ -196,9 +196,14 @@ function Form({ netuid, onClose, onViewJobs }: Props & { netuid: number }) {
             className="mt-5 h-10 w-full"
             busy={state === 'sending' && (dryRun ? 'Simulating' : 'Sending')}
             disabled={!target}
-            onClick={() => void send()}
+            onClick={() => {
+              if (!needsUnlock) return void send()
+              // This dialog sits above everything, so it has to close for the wallet window to be seen.
+              onClose()
+              setWalletOpen(true)
+            }}
           >
-            {dryRun ? 'Dry run' : 'Change validator'}
+            {needsUnlock ? 'Unlock wallet' : dryRun ? 'Dry run' : 'Change validator'}
           </Button>
           {dryRun && <p className="mt-3 text-pretty text-center text-[13px] text-faint">{dryRunReason}</p>}
           {realTao && (

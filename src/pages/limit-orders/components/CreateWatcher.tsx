@@ -38,7 +38,7 @@ function readLastNetuid(fallback: number): number {
 }
 
 export function CreateWatcher({ initialKind, trade, network, onCreate }: Props) {
-  const { loading, subnets, getSubnet, wallet, dryRunReason, realTao } = useTaoRoute()
+  const { loading, subnets, getSubnet, wallet, dryRunReason, realTao, needsUnlock, setWalletOpen } = useTaoRoute()
   const [confirming, setConfirming] = useState<MainnetOrder | null>(null)
   const known = !loading && Boolean(wallet.balancesKnown)
   const [kind, setKind] = useState(initialKind)
@@ -170,6 +170,7 @@ export function CreateWatcher({ initialKind, trade, network, onCreate }: Props) 
   /** Real TAO asks first. This is the only time, as the order goes out by itself later. */
   const submit = (event: React.FormEvent) => {
     event.preventDefault()
+    if (needsUnlock) return setWalletOpen(true)
     if (invalid || creating) return
     if (!realTao) return void create()
     const rows: MainnetOrder['rows'] = [
@@ -385,8 +386,8 @@ export function CreateWatcher({ initialKind, trade, network, onCreate }: Props) 
               </>
             )}
           </p>
-          <Button type="submit" variant="primary" busy={creating && 'Creating'} disabled={invalid} className="h-10 w-full">
-            Create watcher
+          <Button type="submit" variant="primary" busy={creating && 'Creating'} disabled={invalid && !needsUnlock} className="h-10 w-full">
+            {needsUnlock ? 'Unlock wallet' : 'Create watcher'}
           </Button>
         </div>
       </form>

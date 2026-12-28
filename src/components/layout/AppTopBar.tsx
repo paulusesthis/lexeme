@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useRef } from 'react'
 import { motion } from 'framer-motion'
 import { ArrowUpRight, ChevronDown } from 'lucide-react'
 
@@ -19,8 +19,7 @@ type Props = {
 
 export function AppTopBar({ route, network, onNetworkChange, onNavigate }: Props) {
   const tabs = useRef<HTMLDivElement>(null)
-  const [walletOpen, setWalletOpen] = useState(false)
-  const { loading, currentBlock, wallet, backendOnline, chainConnected } = useTaoRoute()
+  const { loading, currentBlock, wallet, walletOpen, setWalletOpen, backendOnline, chainConnected } = useTaoRoute()
 
   // On smaller screens the tabs scroll sideways: keep the open page's tab in view.
   useEffect(() => {
