@@ -131,7 +131,7 @@ export default function Portfolio({ network = 'testnet', onNetworkChange, onNavi
               <Swatch className="bg-white/40" />
               <span>
                 <span className="tabular-nums text-ink">{formatTao(wallet.otherStakedTao)}</span> of the total is staked
-                on root or on subnets Lexeme does not trade.
+                on root or on subnets that are not open for trading.
               </span>
             </p>
           )}

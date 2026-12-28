@@ -10,6 +10,7 @@ import struct
 import time
 from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
+from functools import lru_cache
 from typing import Any, AsyncIterator, Awaitable, Callable, Iterator, Literal, NamedTuple, Optional
 from urllib.parse import urlsplit
 
@@ -50,6 +51,9 @@ SUBNETS_TTL = 600.0
 MIN_POOL_TAO = 1
 MAX_REPLY_BYTES = 16 * 1024 * 1024
 KEYS_PER_READ = 5000
+# How much of a bulk read is asked for at the same time. Most of the wait is for the node to answer.
+KEY_STRETCHES = 16
+READS_AT_ONCE = 4
 MAX_NAME_LENGTH = 32
 MAX_URL_LENGTH = 500
 VALIDATORS_TTL = 600.0
@@ -153,6 +157,7 @@ def _xxhash64(data: bytes, seed: int = 0) -> int:
     return h64
 
 
+@lru_cache(maxsize=None)  # Only ever a few dozen storage names, but asked for hundreds of thousands of times
 def twox128(text: str) -> bytes:
     raw = text.encode("utf-8")
     return struct.pack("<QQ", _xxhash64(raw, 0), _xxhash64(raw, 1))
@@ -200,14 +205,36 @@ async def paged_keys(
             return keys
 
 
+async def paged_keys_at_once(call: Callable[[str, list[Any]], Awaitable[Any]], prefix: str) -> list[str]:
+    """`paged_keys` for tens of thousands of keys. They come in order, so it reads several stretches side by side."""
+    size = 256 // KEY_STRETCHES
+    cut = slice(len(prefix), len(prefix) + 2)  # The first byte after the prefix says which stretch a key is in
+
+    async def stretch(first: int) -> list[str]:
+        keys: list[str] = []
+        while True:
+            after = keys[-1] if keys else f"{prefix}{first:02x}"
+            page = await call("state_getKeysPaged", [prefix, 1000, after])
+            keys += [key for key in page if int(key[cut], 16) < first + size]
+            if len(page) < 1000 or keys[-1:] != page[-1:]:
+                return keys
+
+    return [key for keys in await asyncio.gather(*(stretch(i * size) for i in range(KEY_STRETCHES))) for key in keys]
+
+
 async def read_values(
     call: Callable[[str, list[Any]], Awaitable[Any]], keys: list[str], block_hash: Optional[str] = None
 ) -> dict[str, Optional[str]]:
     """Any number of stored values, now or at an earlier block."""
     at = [block_hash] if block_hash else []
     values: dict[str, Optional[str]] = {}
-    for i in range(0, len(keys), KEYS_PER_READ):
-        values.update((await call("state_queryStorageAt", [keys[i : i + KEYS_PER_READ], *at]))[0]["changes"])
+    slots = asyncio.Semaphore(READS_AT_ONCE)
+
+    async def read(some: list[str]) -> None:
+        async with slots:
+            values.update((await call("state_queryStorageAt", [some, *at]))[0]["changes"])
+
+    await asyncio.gather(*(read(keys[i : i + KEYS_PER_READ]) for i in range(0, len(keys), KEYS_PER_READ)))
     return values
 
 
@@ -648,6 +675,7 @@ class SubtensorClient:
         self._cache_stats: dict[NetworkId, tuple[float, dict[int, dict[str, float]]]] = {}
         self._stats_parts: dict[tuple[NetworkId, str], tuple[float, dict[int, dict[str, float]]]] = {}
         self._stats_tasks: dict[NetworkId, asyncio.Task[None]] = {}
+        self._reads: dict[tuple[str, NetworkId], asyncio.Task[Any]] = {}
         self._cache_validators: dict[tuple[NetworkId, int], tuple[float, list[Validator]]] = {}
         self._validator_reads: dict[tuple[NetworkId, int], asyncio.Task[list[Validator]]] = {}
         self._storage = storage
@@ -884,17 +912,28 @@ class SubtensorClient:
             raise ChainUnavailable("Live pool prices are unavailable, so nothing can be traded right now.")
         return {p.netuid: p for p in pools if p.stakingOpen}
 
-    async def get_pools(self, network: NetworkId = "finney", max_age: float = 15.0) -> list[SubnetPool]:
-        now = time.time()
-        cached = self._cache_pools.get(network)
-        if cached and now - cached[0] < max_age:
-            return self._with_market_stats(network, cached[1])
+    def _read_once(self, name: str, network: NetworkId, read: Callable[[NetworkId], Awaitable[Any]]) -> asyncio.Task[Any]:
+        """Start a read, or join the one already under way. A page asks for the same things several times at once."""
+        task = self._reads.get((name, network))
+        if task is None or task.done():
+            task = self._reads[(name, network)] = asyncio.ensure_future(read(network))
+        return task
 
+    async def get_pools(self, network: NetworkId = "finney", max_age: float = 15.0) -> list[SubnetPool]:
+        cached = self._cache_pools.get(network)
+        if cached and time.time() - cached[0] < max_age:
+            return self._with_market_stats(network, cached[1])
+        # Shielded, because one caller giving up must not cancel the read for the others.
+        pools = await asyncio.shield(self._read_once("pools", network, self._read_pools))
+        return self._with_market_stats(network, pools)
+
+    async def _read_pools(self, network: NetworkId) -> list[SubnetPool]:
+        now = time.time()
         pools = await self._fetch_live_pools_rpc(network)
         if pools:
             self._cache_pools[network] = (now, pools)
             self._connected[network] = True
-            return self._with_market_stats(network, pools)
+            return pools
 
         self._connected[network] = False
         fallback = [
@@ -939,6 +978,7 @@ class SubtensorClient:
         self._stats_tasks[network] = asyncio.create_task(self.refresh_market_stats(network))
 
     async def refresh_market_stats(self, network: NetworkId) -> None:
+        await self.get_pools(network)  # The list itself comes first, so these large reads do not slow it down
         # After a partial failure only the missing half is read again, not the megabytes behind the other.
         sources = {"yields": self._fetch_yields, "prices": self._fetch_prices_24h_ago}
         due = [
@@ -946,15 +986,21 @@ class SubtensorClient:
             for name in sources
             if time.time() - self._stats_parts.get((network, name), (0.0, {}))[0] >= MARKET_STATS_TTL - MARKET_STATS_RETRY
         ]
-        parts = await asyncio.gather(*(sources[name](network) for name in due), return_exceptions=True)
+
+        async def read(name: str) -> bool:
+            try:
+                part = await sources[name](network)
+            except Exception as exc:
+                log.warning("Market stats unavailable on %s: %s", network, exc)
+                return False
+            self._stats_parts[(network, name)] = (time.time(), part)
+            self._publish_stats(network, complete=False)  # Yields take far longer than prices, so show each as it comes
+            return True
+
+        self._publish_stats(network, complete=all(await asyncio.gather(*(read(name) for name in due))))
+
+    def _publish_stats(self, network: NetworkId, complete: bool) -> None:
         now = time.time()
-        failed = False
-        for name, part in zip(due, parts):
-            if isinstance(part, BaseException):
-                log.warning("Market stats unavailable on %s: %s", network, part)
-                failed = True
-            else:
-                self._stats_parts[(network, name)] = (now, part)
         stats: dict[int, dict[str, float]] = {}
         for name in ("yields", "prices"):
             fetched_at, part = self._stats_parts.get((network, name), (0.0, {}))
@@ -962,8 +1008,16 @@ class SubtensorClient:
                 continue  # Too old to stand in for a failed refresh.
             for netuid, values in part.items():
                 stats.setdefault(netuid, {}).update(values)
-        # After a failure, count this result as nearly expired so the next try comes soon.
-        self._cache_stats[network] = (now - MARKET_STATS_TTL + MARKET_STATS_RETRY if failed else now, stats)
+        # When something is missing, count this result as nearly expired so the next try comes soon.
+        self._cache_stats[network] = (now if complete else now - MARKET_STATS_TTL + MARKET_STATS_RETRY, stats)
+
+    async def warm_up(self) -> None:
+        """Read both networks before anyone asks, so the first page to open does not have to wait."""
+        await asyncio.gather(*(self.get_pools(network) for network in ENDPOINTS))
+        for network in ENDPOINTS:  # One at a time, as these are megabytes to read
+            self.refresh_market_stats_soon(network)
+            if task := self._stats_tasks.get(network):
+                await asyncio.shield(task)
 
     @asynccontextmanager
     async def _side_connection(self, url: str) -> AsyncIterator[Callable[[str, list[Any]], Awaitable[Any]]]:
@@ -1018,7 +1072,7 @@ class SubtensorClient:
         async with self._side_connection(ENDPOINTS[network]) as call:
             # Keys are prefix + netuid (2 bytes) + hashed hotkey (48 bytes).
             rows: list[tuple[int, str, str, tuple[str, str, str]]] = []
-            for key in await paged_keys(call, storage_prefix("AlphaDividendsPerSubnet")):
+            for key in await paged_keys_at_once(call, storage_prefix("AlphaDividendsPerSubnet")):
                 netuid, hashed_hotkey = netuid_from_hex(key[66:70]), key[70:]
                 if netuid in subnets:
                     rows.append((netuid, key, take_prefix + hashed_hotkey, share_keys(hashed_hotkey, key[66:70])))
@@ -1232,6 +1286,11 @@ class SubtensorClient:
         cached = self._cache_subnets.get(network)
         if cached and time.time() - cached[0] < SUBNETS_TTL:
             return cached[1]
+        read = self._read_once("subnets", network, self._read_subnets)
+        return cached[1] if cached else await asyncio.shield(read)  # An old list will do while a new one is read
+
+    async def _read_subnets(self, network: NetworkId) -> dict[int, SubnetIdentity]:
+        cached = self._cache_subnets.get(network)
 
         async def call(method: str, params: list[Any]) -> Any:
             return (await self._rpc_batch(network, [(method, params)]))[0]
@@ -1545,6 +1604,13 @@ class SubtensorClient:
                 availableLocalWallets=local_wallets,
             )
 
+        # Stake on a subnet that is closed cannot be traded, so it is counted apart, as for a real wallet.
+        try:
+            pools = await self.get_live_pools(network)
+            closed = sum(tao for n, tao in sandbox_staked.items() if n not in pools)
+            sandbox_staked = {n: tao for n, tao in sandbox_staked.items() if n in pools}
+        except ChainUnavailable:
+            closed = 0.0
         return WalletState(
             mode="sandbox",
             walletName="sandbox",
@@ -1552,6 +1618,7 @@ class SubtensorClient:
             fullAddress="5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY",
             freeTao=round(sandbox_free, 4),
             stakedTao=round(sum(sandbox_staked.values()), 4),
+            otherStakedTao=round(closed, 4),
             custody="Testnet Sandbox",
             stakedByNetuid=sandbox_staked,
             walletReady=True,

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import re
 import secrets
 from contextlib import asynccontextmanager
@@ -45,9 +46,11 @@ engine = ExecutionEngine(client, storage)
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     engine.start()
+    warming = asyncio.create_task(client.warm_up())
     try:
         yield
     finally:
+        warming.cancel()
         await engine.stop()
 
 

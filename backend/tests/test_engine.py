@@ -41,6 +41,19 @@ def test_only_a_real_wallet_shows_a_transaction_hash(engine, chain, storage):
     assert storage.get_job(job.id).log[0].hash == "0xabc"
 
 
+def test_sandbox_stake_on_a_closed_subnet_is_kept_apart(chain):
+    chain._save_sandbox(400.0, {1: 50.0, 64: 0.35})
+    chain.pools[1].stakingOpen = False
+    wallet = run(chain.get_wallet("testnet"))
+    assert (wallet.stakedByNetuid, wallet.stakedTao, wallet.otherStakedTao) == ({1: 50.0}, 50.0, 0.35)
+    # Not knowing which are open must not hide anything, and it comes back once the subnet opens.
+    chain.online = False
+    assert run(chain.get_wallet("testnet")).stakedByNetuid == {1: 50.0, 64: 0.35}
+    chain.online = True
+    chain.pools[1].stakingOpen = True
+    assert run(chain.get_wallet("testnet")).stakedByNetuid == {1: 50.0, 64: 0.35}
+
+
 def test_jobs_hold_without_live_data_and_resume_after(engine, chain, storage):
     job = run(engine.submit_twap(order()))
     chain.online = False

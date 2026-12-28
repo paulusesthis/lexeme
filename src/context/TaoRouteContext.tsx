@@ -150,6 +150,8 @@ const TaoRouteContext = createContext<TaoRouteContextValue | null>(null)
 /** How often to refresh, and how soon to try again when something could not be read. */
 const REFRESH_MS = 10_000
 const RETRY_MS = 2_000
+/** Yields and 24h changes take the backend longer than prices. Until they are in, look every RETRY_MS, this many times. */
+const STATS_CHECKS = 30
 /** While a slice is going out, ask this often whether it has filled, for at most this many times. */
 const FILL_CHECK_MS = 700
 const FILL_CHECKS = 45
@@ -220,23 +222,25 @@ export function TaoRouteProvider({
   activeNetworkRef.current = network
   const walletRef = useRef(walletData)
   walletRef.current = walletData
+  const statsChecks = useRef(0)
 
   /** Resolves to whether everything was read, so the caller knows how soon to try again. */
   const refreshAll = useCallback(async (): Promise<boolean> => {
     const reqId = ++requestIdRef.current
     const targetNetwork = network
+    // Stale responses are discarded if the user switched networks while this request was in flight
+    const stale = () => reqId !== requestIdRef.current || activeNetworkRef.current !== targetNetwork
     try {
-      const [health, liveSubnets, liveWallet, liveJobs, liveWatchers, liveStats] = await Promise.all([
+      // Balances can take longer to read than everything else, so the rest is shown without waiting for them.
+      const walletRead = api.getWallet(targetNetwork)
+      walletRead.catch(() => undefined) // Handled below, unless something else fails first
+      const [health, liveSubnets, liveJobs, liveWatchers] = await Promise.all([
         api.getHealth(targetNetwork),
         api.getSubnets(targetNetwork),
-        api.getWallet(targetNetwork),
         api.getJobs(targetNetwork),
         api.getWatchers(targetNetwork),
-        api.getStats(targetNetwork),
       ])
-      // Discard stale responses if the user switched networks while this request was in flight
-      if (reqId !== requestIdRef.current || activeNetworkRef.current !== targetNetwork) return true
-      const nextWallet = keepKnownBalances(liveWallet, walletRef.current)
+      if (stale()) return true
 
       setHasData(true)
       setOffline(false)
@@ -245,11 +249,15 @@ export function TaoRouteProvider({
       setChainConnected(health.connected)
       setCurrentBlock(health.currentBlock)
       setSubnets(liveSubnets)
-      setWallet(nextWallet)
-      writeWalletHint(liveWallet)
       setJobs(liveJobs)
       setWatchers(liveWatchers)
       setLoading(false)
+
+      const liveWallet = await walletRead
+      if (stale()) return true
+      const nextWallet = keepKnownBalances(liveWallet, walletRef.current)
+      setWallet(nextWallet)
+      writeWalletHint(liveWallet)
 
       writeCache(targetNetwork, {
         savedAt: Date.now(),
@@ -260,9 +268,10 @@ export function TaoRouteProvider({
         jobs: liveJobs,
         watchers: liveWatchers,
       })
-      return liveWallet.balancesLive
+      const statsIn = liveSubnets.some((s) => s.change24h != null) && liveSubnets.some((s) => s.netApy != null)
+      return liveWallet.balancesLive && (statsIn || ++statsChecks.current > STATS_CHECKS)
     } catch {
-      if (reqId !== requestIdRef.current || activeNetworkRef.current !== targetNetwork) return true
+      if (stale()) return true
       setBackendOnline(false)
       setOffline(true)
       setChainConnected(false)
@@ -274,6 +283,7 @@ export function TaoRouteProvider({
   useEffect(() => {
     // Immediately enter loading state on network switch so old network balances/stats never linger
     setLoading(true)
+    statsChecks.current = 0
     setDataNetwork(network)
     const cached = readCache(network)
     setHasData(Boolean(cached))

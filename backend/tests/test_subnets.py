@@ -117,7 +117,16 @@ def test_renames_and_new_subnets_appear_without_a_code_change(node):
     node.subnet(8, name="Vanta")
     node.subnet(9, name="New")
     client._cache_subnets["testnet"] = (0.0, client._cache_subnets["testnet"][1])
-    assert {n: p.name for n, p in run(client.get_live_pools("testnet", max_age=0)).items()} == {8: "Vanta", 9: "New"}
+
+    async def twice():
+        # The old list is used while the new one is read, so nobody waits for names.
+        names = []
+        for _ in range(2):
+            names.append({n: p.name for n, p in (await client.get_live_pools("testnet", max_age=0)).items()})
+            await client._reads[("subnets", "testnet")]
+        return names
+
+    assert run(twice()) == [{8: "PTN"}, {8: "Vanta", 9: "New"}]
 
 
 def test_an_old_list_is_kept_if_refreshing_it_fails(node, monkeypatch):

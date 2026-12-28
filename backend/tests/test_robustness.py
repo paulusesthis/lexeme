@@ -118,6 +118,47 @@ def test_the_first_slice_does_not_wait_for_the_next_check(engine, chain, storage
     assert run(scenario()) == 1
 
 
+def test_24h_changes_show_without_waiting_for_yields(chain, monkeypatch):
+    async def scenario():
+        yields = asyncio.Event()
+
+        async def prices(network):
+            return {1: {"price24hAgo": 0.01}}
+
+        async def slow(network):
+            await yields.wait()
+            return {1: {"netApy": 40.0, "rawApy": 50.0}}
+
+        monkeypatch.setattr(chain, "_fetch_prices_24h_ago", prices)
+        monkeypatch.setattr(chain, "_fetch_yields", slow)
+        chain.refresh_market_stats_soon("testnet")
+        await asyncio.sleep(0.01)
+        early = (await chain.get_pools("testnet"))[0]
+        yields.set()
+        await chain._stats_tasks["testnet"]
+        return early, (await chain.get_pools("testnet"))[0]
+
+    early, late = run(scenario())
+    assert (early.change24h, early.netApy) == (100.0, None)
+    assert (late.change24h, late.netApy) == (100.0, 40.0)
+
+
+def test_pages_asking_at_once_share_one_read(chain, monkeypatch):
+    reads, real = [], chain._fetch_live_pools_rpc
+
+    async def counted(network, only=None):
+        reads.append(network)
+        await asyncio.sleep(0.01)
+        return await real(network, only)
+
+    async def scenario():
+        return await asyncio.gather(*(chain.get_pools("testnet") for _ in range(4)))
+
+    monkeypatch.setattr(chain, "_fetch_live_pools_rpc", counted)
+    answers = run(scenario())
+    assert reads == ["testnet"] and all(a == answers[0] for a in answers)
+
+
 def test_a_rejected_slice_is_not_mistaken_for_a_crash(engine, local, storage, monkeypatch):
     job = run(engine.submit_twap(order()))
 

@@ -64,15 +64,6 @@ export type WalletResponse = {
   availableLocalWallets: LocalWalletInfo[]
 }
 
-export type PoolStatsResponse = {
-  totalStakedTao: number
-  activeJobs: number
-  activeSubnets: number
-  currentBlock: number
-  network: NetworkId
-  connected: boolean
-}
-
 const API_BASE = ((import.meta.env.VITE_API_URL as string | undefined) ?? '').replace(/\/$/, '')
 
 const VISITOR_KEY = 'lexeme:visitor'
@@ -111,7 +102,6 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   getHealth: (network: NetworkId) => request<NetworkStatusResponse>(`/api/health?network=${network}`),
-  getStats: (network: NetworkId) => request<PoolStatsResponse>(`/api/stats?network=${network}`),
   getSubnets: (network: NetworkId) => request<Subnet[]>(`/api/subnets?network=${network}`),
   getValidators: (netuid: number, network: NetworkId) =>
     request<ValidatorResponse[]>(`/api/validators?netuid=${netuid}&network=${network}`),

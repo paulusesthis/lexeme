@@ -40,13 +40,13 @@ export function LogoLoader({ mono, once, className }: { mono?: boolean; once?: b
 
 /** Timing of .lx-loader-once: the 12th slice starts after 11 steps of 55ms, and a cycle lasts 1.9s. */
 const FULL_MS = 830 // Every slice has landed, so the mark is whole
-const DRAINING_MS = 1000 // The first slices have started to leave
 const PLAY_ONCE_MS = 1770 // Every slice has drained again
 const FADE_MS = 180
 
 /**
  * A short, deliberate pause between two lists. The mark fills until it is whole, then fades into whatever
- * comes next, so it always ends on the complete logo. If things are not `ready` by then it drains and refills.
+ * comes next, so it always ends on the complete logo. If things are not `ready` by then it drains and refills
+ * until they are, and then leaves at once.
  */
 export function LogoInterlude({
   ready,
@@ -61,24 +61,24 @@ export function LogoInterlude({
 }) {
   const still = useReducedMotion()
   const [play, setPlay] = useState(0)
+  const [filled, setFilled] = useState(false) // The mark has been whole at least once
   const [leaving, setLeaving] = useState(false)
   const latest = useRef({ ready, onDone })
   latest.current = { ready, onDone }
 
   useEffect(() => {
     if (still) return
-    const started = performance.now()
-    const full = window.setTimeout(() => {
-      // On a busy page this can run late, with the mark already draining. Then wait for the next time it is whole.
-      const whole = performance.now() - started < DRAINING_MS
-      if (latest.current.ready && whole) setLeaving(true)
-    }, FULL_MS)
+    const full = window.setTimeout(() => setFilled(true), FULL_MS)
     const drained = window.setTimeout(() => setPlay(play + 1), PLAY_ONCE_MS)
     return () => {
       window.clearTimeout(full)
       window.clearTimeout(drained)
     }
   }, [play, still])
+
+  useEffect(() => {
+    if (filled && ready) setLeaving(true)
+  }, [filled, ready])
 
   useEffect(() => {
     if (!leaving) return
