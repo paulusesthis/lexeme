@@ -102,6 +102,22 @@ def test_stopping_waits_for_the_slice_being_sent(engine, local, storage, monkeyp
     assert len(saved.log) == 1 and saved.inFlight == 0 and saved.status == "running"
 
 
+def test_the_first_slice_does_not_wait_for_the_next_check(engine, chain, storage):
+    async def scenario():
+        engine.start()
+        await asyncio.sleep(0.05)  # The loop has looked, found nothing, and is now waiting
+        job = await engine.submit_twap(order(slices=2))
+        for _ in range(100):
+            if storage.get_job(job.id).log:
+                break
+            await asyncio.sleep(0.01)
+        filled = len(storage.get_job(job.id).log)
+        await engine.stop()
+        return filled
+
+    assert run(scenario()) == 1
+
+
 def test_a_rejected_slice_is_not_mistaken_for_a_crash(engine, local, storage, monkeypatch):
     job = run(engine.submit_twap(order()))
 

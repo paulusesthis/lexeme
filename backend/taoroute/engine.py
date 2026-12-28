@@ -103,16 +103,27 @@ class ExecutionEngine:
         """Let a slice that is already being sent finish, so its result is recorded, then stop."""
         self._running = False
         self._stopping = True
-        if self._wake:
-            self._wake.set()
+        self.wake()
         if self._task:
             try:
                 await asyncio.wait_for(self._task, STOP_TIMEOUT)
             except (asyncio.CancelledError, asyncio.TimeoutError):
                 pass
 
+    def wake(self) -> None:
+        """Look for work now instead of at the next check, so a new or resumed order starts at once."""
+        if self._wake:
+            self._wake.set()
+
+    def _start(self, job: Job, specs: list[dict], wallet_key: str) -> Job:
+        saved = self.storage.create_job(job, plan_meta={"slices": specs}, wallet_key=wallet_key)
+        self.wake()
+        return saved
+
     async def _loop(self) -> None:
         while self._running:
+            if self._wake:
+                self._wake.clear()  # Before looking, so an order placed while we work is picked up right after
             await self._tick_all()
             if self._wake:
                 try:
@@ -466,7 +477,7 @@ class ExecutionEngine:
             onExpiry=req.onExpiry,
             log=log,
         )
-        return self.storage.create_job(job, plan_meta={"slices": specs}, wallet_key=wallet_key)
+        return self._start(job, specs, wallet_key)
 
     @staticmethod
     def _is_real(dry_run: bool, wallet_key: str) -> bool:
@@ -647,7 +658,7 @@ class ExecutionEngine:
             createdAt=utc_now(),
             log=log,
         )
-        return self.storage.create_job(job, plan_meta={"slices": slice_specs}, wallet_key=wallet_key)
+        return self._start(job, slice_specs, wallet_key)
 
     async def submit_validator_change(self, req: ValidatorChangeRequest) -> Job:
         """Move everything held with one validator to another on the same subnet, without unstaking it."""
@@ -708,7 +719,7 @@ class ExecutionEngine:
             validatorName=to.name,
             log=[simulated] if req.dryRun else [],
         )
-        return self.storage.create_job(job, plan_meta={"slices": [spec]}, wallet_key=wallet_key)
+        return self._start(job, [spec], wallet_key)
 
     async def create_watcher(self, req: WatcherCreate) -> Watcher:
         wallet_key = self.client.wallet_key

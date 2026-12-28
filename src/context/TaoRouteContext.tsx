@@ -150,6 +150,9 @@ const TaoRouteContext = createContext<TaoRouteContextValue | null>(null)
 /** How often to refresh, and how soon to try again when something could not be read. */
 const REFRESH_MS = 10_000
 const RETRY_MS = 2_000
+/** While a slice is going out, ask this often whether it has filled, for at most this many times. */
+const FILL_CHECK_MS = 700
+const FILL_CHECKS = 45
 
 /** The same wallet on another network, where its balances are not known yet. */
 function withoutBalances(wallet: WalletResponse, network: NetworkId): WalletResponse {
@@ -316,6 +319,34 @@ export function TaoRouteProvider({
   )
   const jobs = current ? jobData : NO_JOBS
   const watchers = current ? watcherData : NO_WATCHERS
+  // Jobs with a slice going out now, and how many each has filled so far.
+  const sending = jobs
+    .filter((job) => {
+      const last = job.log[job.log.length - 1]
+      return job.status === 'running' && !job.waitingForPrice && (!last || currentBlock >= last.block + job.intervalBlocks)
+    })
+    .map((job) => `${job.id}:${job.log.length}`)
+    .join()
+  useEffect(() => {
+    if (!sending) return
+    const before = new Map(sending.split(',').map((entry) => entry.split(':') as [string, string]))
+    let checks = 0
+    let stopped = false
+    let timer = 0
+    const check = async () => {
+      const live = await api.getJobs(network).catch(() => [])
+      if (stopped) return
+      const moved = live.some((job) => before.has(job.id) && (job.status !== 'running' || String(job.log.length) !== before.get(job.id)))
+      if (moved) void refreshAll()
+      else if (++checks < FILL_CHECKS) timer = window.setTimeout(() => void check(), FILL_CHECK_MS)
+    }
+    timer = window.setTimeout(() => void check(), FILL_CHECK_MS)
+    return () => {
+      stopped = true
+      window.clearTimeout(timer)
+    }
+  }, [sending, network, refreshAll])
+
   const wallet = useMemo(
     () => (current ? walletData : withoutBalances(walletData, network)),
     [current, walletData, network]

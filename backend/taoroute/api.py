@@ -296,6 +296,7 @@ async def resume_job(job_id: str):
     job = storage.update_job_status(job_id, "running", pause_reason=None)
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
+    engine.wake()
     return job
 
 
