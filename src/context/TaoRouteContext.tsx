@@ -521,7 +521,7 @@ export function TaoRouteProvider({
 
   // The sandbox trades play money at live prices, so it works on both networks. Only real TAO is held back.
   const ownOnMainnet = network === 'finney' && wallet.mode === 'local'
-  const dryRunReason = !ownOnMainnet ? '' : mainnetLive ? mainnetBlock(wallet) : 'Your own wallet can only do dry runs on mainnet.'
+  const dryRunReason = !ownOnMainnet ? '' : mainnetLive ? mainnetBlock(wallet) : 'Real orders are locked on mainnet, so you can only do a dry run.'
   const realTao = ownOnMainnet && !dryRunReason
   /** Sent with every order, so it is refused if another wallet was selected in the meantime. */
   const walletKey = wallet.mode === 'local' ? `local:${wallet.walletName}` : 'sandbox'

@@ -23,6 +23,7 @@
 **Stake, unstake and rebalance on Bittensor subnets, and know the cost before you send anything.** Lexeme splits a large trade into slices that each stay under a slippage cap you set, watches prices for you, and signs on your own machine with your own coldkey.
 
 <p align="center">
+  <a href="#why-slice-an-order">Why slice</a> ·
   <a href="#run-it-on-your-machine">Run it</a> ·
   <a href="#how-it-works">How it works</a> ·
   <a href="#what-has-been-tested">What has been tested</a> ·
@@ -58,6 +59,19 @@ You can use it from the web terminal, an [AI assistant](#ai-assistants), the [co
 | ![Pool Explorer](docs/images/pools.png) | ![Rebalancer](docs/images/rebalancer.png) |
 | **Portfolio** | **Jobs** |
 | ![Portfolio](docs/images/portfolio.png) | ![Jobs](docs/images/jobs.png) |
+
+## Why slice an order?
+
+**Slicing gives you control, not a discount.** Sending 10 TAO in two slices costs about the same as sending it at once, because [prices rarely come back quickly](#do-prices-recover-between-slices) between slices. So Lexeme always quotes the cost of the whole order, as if the price never recovers.
+
+| You get | What it means |
+| --- | --- |
+| **A cap on every slice** | No single transaction can lose more to slippage than you allow. The chain enforces it too. |
+| **Time to change your mind** | Pause or abort partway, and the slices still waiting are never sent. An order sent all at once cannot be stopped. |
+| **A pause when the pool changes** | The pool is read again before each slice. If the slice would now pass your cap, the order pauses. |
+| **A limit on the price** | With a [price limit](#price-limit), slices wait while the price is too far from where it started. The order may not finish. |
+
+The cap and the pause depend on **Pause if slippage rises**, which is on unless you turn it off. Slicing matters most when an order is large for its pool. A small one fits in a single slice, and Lexeme sends it that way.
 
 ## Run it on your machine
 
@@ -122,10 +136,6 @@ Anything from the past, such as the 24-hour change and a week of validator retur
 ### Working out the cost
 
 Subnet pools follow `TAO × Alpha = k`, so the cost of a trade can be worked out from the pool's reserves and the chain's swap fee of about 0.05%. Lexeme uses the fewest slices that keep each one under your cap.
-
-### What slicing does, and does not do
-
-Slicing limits what any single transaction can lose, and lets you pause or stop partway. It does not make the order cheaper by itself, because [prices rarely come back quickly](#do-prices-recover-between-slices). So Lexeme quotes the cost of the whole order as if the price never recovers.
 
 ### Price limit
 

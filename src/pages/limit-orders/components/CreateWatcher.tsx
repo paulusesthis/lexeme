@@ -52,10 +52,14 @@ export function CreateWatcher({ initialKind, trade, network, onCreate }: Props) 
     stakeableInSlices(wallet.freeTao, getSubnet(subnetId).liquidityTao, exampleTrade.maxSlippagePct, wallet)
   // Staking starts at the size carried from the last page, never the whole balance. Unstaking starts at the full position.
   // Blank until the balance is known, since any number before that would be a guess.
-  const suggested = (orderSide: 'stake' | 'unstake', subnetId: number) =>
-    !wallet.balancesKnown
-      ? ''
-      : String(orderSide === 'stake' ? Math.min(startingAmount(trade?.amountTao), mostStakeable(subnetId)) : roundDown(wallet.stakedByNetuid[subnetId] ?? 0))
+  const suggested = (orderSide: 'stake' | 'unstake', subnetId: number) => {
+    if (!wallet.balancesKnown) return ''
+    const start = startingAmount(trade?.amountTao)
+    const affordable =
+      orderSide === 'stake' ? Math.min(start, mostStakeable(subnetId)) : roundDown(wallet.stakedByNetuid[subnetId] ?? 0)
+    // An empty wallet can still try a dry run, so give it a size to start from.
+    return String(affordable || (dryRunReason ? start : 0))
+  }
   const [amount, setAmount] = useState(() => suggested(watcherKinds[initialKind].side, readLastNetuid(trade?.netuid ?? exampleTrade.netuid)))
   const [slippage, setSlippage] = useState(String(exampleTrade.maxSlippagePct))
   const [executionMode, setExecutionMode] = useState<WatcherExecutionMode>('twap')
@@ -91,7 +95,7 @@ export function CreateWatcher({ initialKind, trade, network, onCreate }: Props) 
   useLayoutEffect(() => {
     if (subnets.length === 0 || !wallet.balancesKnown || userEditedAmount.current) return
     setAmount(suggested(side, netuid))
-  }, [contextKey, wallet.balancesKnown, side, netuid, wallet.freeTao, wallet.stakedByNetuid, subnets.length > 0])
+  }, [contextKey, wallet.balancesKnown, side, netuid, wallet.freeTao, wallet.stakedByNetuid, dryRunReason, subnets.length > 0])
 
   // The remembered subnet may have no pool on this network.
   useLayoutEffect(() => {
@@ -133,7 +137,8 @@ export function CreateWatcher({ initialKind, trade, network, onCreate }: Props) 
     ? 'Enter an amount.'
     : amountTao < 0.01
       ? 'The smallest amount is 0.01 TAO.'
-      : balanceError(amountTao, balanceTao, maxTao, side) ||
+      : // Where only a dry run is possible nothing is spent, so any amount can be tried.
+        (dryRunReason ? '' : balanceError(amountTao, balanceTao, maxTao, side)) ||
         (executionMode === 'twap'
           ? sliceError(quoteTrade(subnet.liquidityTao, amountTao, { maxSlippagePct: maxSlippagePct || 0.5 }).slices)
           : '')

@@ -18,14 +18,13 @@ type Props = {
   pending: PlanState | null
   onDryRun: () => void
   onExecute: () => void
-  onUseTestnet: () => void
   onViewJobs: () => void
 }
 
 /** Bottom of the target panel: run the plan, or say what is stopping it. */
 export function PlanActions({ stepCount, total, hasStake, status, dryRun, pending, ...on }: Props) {
   const ready = hasStake && total === 100 && stepCount > 0
-  const { wallet, mainnetLive, dryRunReason } = useTaoRoute()
+  const { wallet, dryRunReason } = useTaoRoute()
   const dryRunOnly = dryRunReason !== ''
   // The sandbox is already play money, so a rehearsal there would only be a second button.
   const canDryRun = wallet.mode === 'local'
@@ -73,9 +72,7 @@ export function PlanActions({ stepCount, total, hasStake, status, dryRun, pendin
             <TextButton onClick={on.onViewJobs}>See it in Jobs</TextButton>
           </>
         ) : dryRunOnly ? (
-          <>
-            {dryRunReason} {!mainnetLive && <TextButton onClick={on.onUseTestnet}>Switch to Testnet</TextButton>}
-          </>
+          dryRunReason
         ) : canDryRun ? (
           'A dry run works out every slice at live prices, and checks your key and stake. Nothing is sent.'
         ) : (

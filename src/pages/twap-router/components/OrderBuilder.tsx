@@ -34,7 +34,6 @@ type Props = {
   onChange: (change: Partial<Order>) => void
   onDryRun: () => void
   onStart: () => void
-  onUseTestnet: () => void
   onViewJobs: () => void
 }
 
@@ -52,17 +51,18 @@ export function OrderBuilder({
   onChange,
   onDryRun,
   onStart,
-  onUseTestnet,
   onViewJobs,
 }: Props) {
-  const { loading, wallet, mainnetLive, dryRunReason } = useTaoRoute()
+  const { loading, wallet, dryRunReason } = useTaoRoute()
   const staking = order.side === 'stake'
   // Until the balance has been read there is nothing to compare against, and nothing to send.
   const known = !loading && Boolean(wallet.balancesKnown)
-  const amountError = known ? balanceError(amountTao, balanceTao, maxTao, order.side) || sliceError(sliceCount) : ''
+  const dryRunOnly = dryRunReason !== ''
+  // Where only a dry run is possible nothing is spent, so any amount can be tried.
+  const overBalance = dryRunOnly ? '' : balanceError(amountTao, balanceTao, maxTao, order.side)
+  const amountError = known ? overBalance || sliceError(sliceCount) : ''
   const ready = known && amountTao > 0 && !amountError
   const limitPrice = alphaPrice * (1 + ((staking ? 1 : -1) * order.priceLimitPct) / 100)
-  const dryRunOnly = dryRunReason !== ''
   // The sandbox is already play money, so a rehearsal there would only be a second button.
   const canDryRun = wallet.mode === 'local'
 
@@ -282,9 +282,7 @@ export function OrderBuilder({
               {dryRun && <TextButton onClick={onViewJobs}>See it in Jobs</TextButton>}
             </>
           ) : dryRunOnly ? (
-            <>
-              {dryRunReason} {!mainnetLive && <TextButton onClick={onUseTestnet}>Switch to Testnet</TextButton>}
-            </>
+            `${dryRunReason} Try any amount, nothing is sent.`
           ) : canDryRun ? (
             'A dry run works out every slice at live prices, and checks your key and balance. Nothing is sent.'
           ) : (

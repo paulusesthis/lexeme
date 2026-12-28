@@ -137,7 +137,6 @@ export default function Rebalancer(props: Props) {
               pending={pending}
               onDryRun={() => void run(true)}
               onExecute={execute}
-              onUseTestnet={() => onNetworkChange?.('testnet')}
               onViewJobs={() => onNavigate?.('/app/jobs')}
             />
           </AllocationPanel>

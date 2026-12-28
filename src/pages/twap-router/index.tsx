@@ -41,7 +41,7 @@ function saveLastNetuid(netuid: number) {
 /** Route: /app/twap. Opens on the last subnet visited, or on ?subnet=<netuid>. */
 export default function TwapRouter(props: Props) {
   const { state, side, network = 'testnet', trade, onNetworkChange, onNavigate } = { ...args, ...props }
-  const { loading, offline, subnets, getSubnet, wallet, currentBlock, submitTwap, realTao } = useTaoRoute()
+  const { loading, offline, subnets, getSubnet, wallet, currentBlock, submitTwap, dryRunReason, realTao } = useTaoRoute()
   const [status, setStatus] = useState(state as OrderState)
   const [confirming, setConfirming] = useState<MainnetOrder | null>(null)
   const [dryRunJob, setDryRunJob] = useState<Job | null>(null)
@@ -55,14 +55,16 @@ export default function TwapRouter(props: Props) {
   }
   // Staking starts at the size carried from the last page, never the whole balance. Unstaking starts at the full position.
   // Blank until the balance is known, since any number before that would be a guess.
-  const suggested = (orderSide: Order['side'], netuid: number) =>
-    !wallet.balancesKnown
-      ? ''
-      : String(
-          orderSide === 'stake'
-            ? Math.min(startingAmount(trade?.amountTao), mostStakeable(netuid, exampleTrade.maxSlippagePct))
-            : roundDown(wallet.stakedByNetuid[netuid] ?? 0)
-        )
+  const suggested = (orderSide: Order['side'], netuid: number) => {
+    if (!wallet.balancesKnown) return ''
+    const start = startingAmount(trade?.amountTao)
+    const affordable =
+      orderSide === 'stake'
+        ? Math.min(start, mostStakeable(netuid, exampleTrade.maxSlippagePct))
+        : roundDown(wallet.stakedByNetuid[netuid] ?? 0)
+    // An empty wallet can still try a dry run, so give it a size to start from.
+    return String(affordable || (dryRunReason ? start : 0))
+  }
   const userEditedAmount = useRef(false)
 
   const [order, setOrder] = useState<Order>(() => ({
@@ -91,7 +93,7 @@ export default function TwapRouter(props: Props) {
   useLayoutEffect(() => {
     if (subnets.length === 0 || !wallet.balancesKnown || userEditedAmount.current) return
     setOrder((current) => ({ ...current, amount: suggested(current.side, current.netuid) }))
-  }, [contextKey, wallet.balancesKnown, wallet.freeTao, wallet.stakedByNetuid, order.side, order.netuid, subnets.length > 0])
+  }, [contextKey, wallet.balancesKnown, wallet.freeTao, wallet.stakedByNetuid, dryRunReason, order.side, order.netuid, subnets.length > 0])
 
   // The remembered subnet may have no pool on this network. Move to one that does, rather than quote the wrong pool.
   useLayoutEffect(() => {
@@ -209,7 +211,6 @@ export default function TwapRouter(props: Props) {
           }}
           onDryRun={() => void runOrder(true)}
           onStart={() => void start()}
-          onUseTestnet={() => onNetworkChange?.('testnet')}
           onViewJobs={() => onNavigate?.('/app/jobs')}
         />
         <div className="grid min-w-0 grid-cols-1 gap-5">

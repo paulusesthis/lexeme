@@ -24,7 +24,7 @@ export function DryRunResult({ job }: { job: Job | null }) {
   const slices = `${job.totalSlices} ${job.totalSlices === 1 ? 'slice' : 'slices'}`
   return (
     <>
-      <span className="text-ink">Dry run passed.</span>{' '}
+      <span className="text-ink">{onWallet ? 'Dry run passed.' : 'Dry run done.'}</span>{' '}
       {fits < job.totalSlices
         ? `${fits} of ${slices} would go out now, and the rest would wait for your price limit.`
         : `${slices}${
@@ -32,7 +32,7 @@ export function DryRunResult({ job }: { job: Job | null }) {
               ? `, costing about ${formatTao(lost, lost < 0.1 ? 4 : 2)}`
               : `, each with up to ${Math.max(...job.log.map((slice) => slice.slippagePct)).toFixed(2)}% slippage`
           }${job.validatorName ? `, staked with ${job.validatorName}` : ''}.`}{' '}
-      {onWallet && 'Your key opens, and your wallet has enough. '}
+      {onWallet ? 'Your key opens, and your wallet has enough. ' : 'Your balance was not checked. '}
       Nothing was sent.
     </>
   )
