@@ -9,6 +9,7 @@ import type { AppRoute, Navigate } from '../../types/routes'
 
 import { CliDialog } from './components/CliDialog'
 import { ClosingSection } from './components/ClosingSection'
+import { DemoDialog } from './components/DemoDialog'
 import { Eclipse } from './components/Eclipse'
 import { MobileMenu } from './components/MobileMenu'
 import { Showcase } from './components/Showcase'
@@ -22,6 +23,7 @@ export default function Landing(props: Props) {
   const { showcaseTab, cliOpen, onNavigate } = { ...args, ...props }
   const [tab, setTab] = useState(showcaseTab as AppRoute)
   const [showCli, setShowCli] = useState(cliOpen)
+  const [showDemo, setShowDemo] = useState(false)
   const [showMenu, setShowMenu] = useState(false)
 
   useEffect(() => setTab(showcaseTab as AppRoute), [showcaseTab])
@@ -70,7 +72,13 @@ export default function Landing(props: Props) {
               </svg>
               <span>GitHub</span>
             </a>
-            <MobileMenu open={showMenu} onOpenChange={setShowMenu} onNavigate={onNavigate} onInstall={() => setShowCli(true)} />
+            <MobileMenu
+              open={showMenu}
+              onOpenChange={setShowMenu}
+              onNavigate={onNavigate}
+              onInstall={() => setShowCli(true)}
+              onDemo={() => setShowDemo(true)}
+            />
           </div>
         </div>
       </header>
@@ -107,10 +115,11 @@ export default function Landing(props: Props) {
         </Eclipse>
 
         <SliceSection />
-        <ClosingSection onNavigate={onNavigate} />
+        <ClosingSection onNavigate={onNavigate} onDemo={() => setShowDemo(true)} />
       </main>
 
       <CliDialog open={showCli} onClose={() => setShowCli(false)} />
+      <DemoDialog open={showDemo} onClose={() => setShowDemo(false)} />
     </div>
   )
 }

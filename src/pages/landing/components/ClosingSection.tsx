@@ -2,14 +2,20 @@ import React from 'react'
 
 import { Button } from '../../../components/ui/Button'
 import { Logo } from '../../../components/ui/Logo'
-import { demoVideoUrl, githubUrl } from '../../../data/mockData'
+import { githubUrl } from '../../../data/mockData'
 import type { Navigate } from '../../../types/routes'
 
 import { ChainStatus } from './ChainStatus'
 import { DotMatrixBanner } from './DotMatrixBanner'
 import { landingPages } from './landingPages'
 
-export function ClosingSection({ onNavigate }: { onNavigate?: Navigate }) {
+type Props = {
+  onNavigate?: Navigate
+  /** Opens the demo video. */
+  onDemo: () => void
+}
+
+export function ClosingSection({ onNavigate, onDemo }: Props) {
   return (
     <section className="overflow-hidden border-t border-white/[0.06]">
       <div className="px-4 py-20 sm:px-6 sm:py-28 lg:py-32">
@@ -87,14 +93,14 @@ export function ClosingSection({ onNavigate }: { onNavigate?: Navigate }) {
                   </a>
                 </li>
                 <li>
-                  <a
-                    href={demoVideoUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
+                  <button
+                    type="button"
+                    aria-haspopup="dialog"
+                    onClick={onDemo}
                     className="transition-colors duration-150 hover:text-ink"
                   >
-                    Product Demo
-                  </a>
+                    Demo Video
+                  </button>
                 </li>
                 <li>
                   <a

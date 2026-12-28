@@ -1,7 +1,6 @@
 import React, { useEffect, useRef } from 'react'
 
 import { Button } from '../../../components/ui/Button'
-import { demoVideoUrl } from '../../../data/mockData'
 import { cn } from '../../../lib/cn'
 import { appPages, type AppRoute, type Navigate } from '../../../types/routes'
 
@@ -22,10 +21,12 @@ type Props = {
   onNavigate?: Navigate
   /** Opens the install dialog. */
   onInstall: () => void
+  /** Opens the demo video. */
+  onDemo: () => void
 }
 
 /** The menu below lg: a button for the header, and a sheet that covers the page under it. Place it inside the header. */
-export function MobileMenu({ open, onOpenChange, onNavigate, onInstall }: Props) {
+export function MobileMenu({ open, onOpenChange, onNavigate, onInstall, onDemo }: Props) {
   const button = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
@@ -111,9 +112,17 @@ export function MobileMenu({ open, onOpenChange, onNavigate, onInstall }: Props)
             >
               CLI & SDK
             </button>
-            <a href={demoVideoUrl} target="_blank" rel="noopener noreferrer" className="flex h-11 items-center">
+            <button
+              type="button"
+              aria-haspopup="dialog"
+              className="h-11"
+              onClick={() => {
+                onOpenChange(false)
+                onDemo()
+              }}
+            >
               Demo video
-            </a>
+            </button>
             <ChainStatus className="ml-auto" />
           </div>
         </div>
