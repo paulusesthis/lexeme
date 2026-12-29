@@ -55,12 +55,16 @@ export function SliceLog({ job }: { job: Job }) {
       {isPausedWithReason && (
         <div className="mb-3 flex items-start gap-2.5 text-[13px] leading-relaxed text-amber-200">
           <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-amber-400" aria-hidden="true" />
-          <span>{formatPauseReason(job.pauseReason!)}</span>
+          <span>
+            {formatPauseReason(job.pauseReason!)}
+            {Boolean(job.inFlight) && ` Slice ${job.inFlight} was already being sent, so it may still go through.`}
+          </span>
         </div>
       )}
 
       {allSlices.length === 0 ? (
-        <p className="text-[13px] text-muted">{job.type === 'Validator' ? 'Nothing' : 'No slices'} sent yet.</p>
+        (job.status === 'running' || job.status === 'paused') &&
+        !job.inFlight && <p className="text-[13px] text-muted">{job.type === 'Validator' ? 'Nothing' : 'No slices'} sent yet.</p>
       ) : (
         <div className="border-t border-line">
           <div className="hidden max-h-[340px] overflow-y-auto md:block">
@@ -235,13 +239,15 @@ function statusLine(job: Job, headBlock: number) {
   const done = job.log.length
   const last = job.log[done - 1]?.block ?? headBlock
   if (job.type === 'Validator') {
+    if (job.inFlight) return job.status === 'aborted' ? 'Aborted, but the move was already being sent, so it may still go through.' : 'The move is being sent now.'
     if (job.status === 'running') return 'The move goes out with the next block.'
     if (job.status === 'completed') return `Moved in block ${formatBlock(last)}.`
-    if (job.status === 'aborted') return 'Aborted before it was sent. Your stake has not moved.'
+    if (job.status === 'aborted') return done > 0 ? `The abort came too late. The move went through in block ${formatBlock(last)}.` : 'Aborted before it was sent. Your stake has not moved.'
     if (job.status === 'dry-run') return 'Simulated. Nothing was signed or submitted.'
   }
   switch (job.status) {
     case 'running': {
+      if (job.inFlight) return `Slice ${job.inFlight} is being sent now.`
       if (job.waitingForPrice) return `Slice ${done + 1} is waiting, because it would push the price past your limit.`
       const next = last + job.intervalBlocks
       const remainingBlocks = next - headBlock
@@ -252,8 +258,13 @@ function statusLine(job: Job, headBlock: number) {
       return job.pauseReason
         ? formatPauseReason(job.pauseReason)
         : `Paused after slice ${done}. Nothing is sent until you resume.`
-    case 'aborted':
-      return `Aborted after slice ${done}. The other ${job.totalSlices - done} were never sent.`
+    case 'aborted': {
+      const unsent = job.totalSlices - done
+      if (job.inFlight) return `Aborted. Slice ${job.inFlight} was already being sent, so it may still go through.`
+      if (done === 0) return 'Aborted before anything was sent.'
+      if (unsent === 0) return 'The abort came too late. Every slice had already been sent.'
+      return `Aborted after slice ${done}. The other ${unsent === 1 ? 'one was' : `${unsent} were`} never sent.`
+    }
     case 'expired':
       return `Time ran out with ${done} of ${job.totalSlices} slices filled. The rest was not sent.`
     case 'dry-run':

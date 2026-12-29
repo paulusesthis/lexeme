@@ -55,7 +55,7 @@ export function SliceMarks({ job, className }: { job: Job; className?: string })
     <div className={cn('flex h-1.5 gap-0.5', className)} aria-hidden="true">
       {job.totalSlices <= 40 ? (
         Array.from({ length: job.totalSlices }, (_, i) => (
-          <span key={i} className={cn('min-w-0 flex-1', i < done ? fill : empty)} />
+          <span key={i} className={cn('min-w-0 flex-1', i < done ? fill : empty, i + 1 === job.inFlight && 'animate-pulse bg-white/45')} />
         ))
       ) : (
         <span className={cn('relative flex-1', empty)}>

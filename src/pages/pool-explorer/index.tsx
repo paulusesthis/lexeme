@@ -7,12 +7,14 @@ import { Button } from '../../components/ui/Button'
 import { Input } from '../../components/ui/Field'
 import { LogoInterlude } from '../../components/ui/LogoLoader'
 import { EmptyState } from '../../components/ui/Section'
+import { TaoUnit } from '../../components/ui/TaoLogo'
 import { useTaoRoute } from '../../context/TaoRouteContext'
 import { formatBlock } from '../../lib/format'
 import { quoteTrade } from '../../lib/trade'
 import { startingAmount } from '../../data/mockData'
 import type { AppScreenProps } from '../../types/routes'
 import { PoolTable } from './components/PoolTable'
+import { SandboxWelcome } from './components/SandboxWelcome'
 
 type Props = AppScreenProps & Partial<typeof args>
 
@@ -22,7 +24,7 @@ const PAGE = 25
 /** Route: /app/pools */
 export default function PoolExplorer(props: Props) {
   const { network, onNetworkChange, onNavigate, trade, search } = { network: 'testnet' as const, ...args, ...props }
-  const { loading, refreshAll, subnets, lockedSubnets, currentBlock, chainConnected, backendOnline } = useTaoRoute()
+  const { loading, refreshAll, subnets, lockedSubnets, currentBlock, chainConnected, backendOnline, pricesLive, wallet, jobs } = useTaoRoute()
   const [query, setQuery] = useState(search)
   const [limit, setLimit] = useState(PAGE)
   // Rows from this one on have just appeared and ease in. Null once they have settled.
@@ -96,7 +98,7 @@ export default function PoolExplorer(props: Props) {
               inputMode="decimal"
               autoComplete="off"
               placeholder="0"
-              suffix="TAO"
+              suffix={<TaoUnit />}
               value={size}
               onChange={(event) => setTypedSize(event.target.value.replace(/[^\d.]/g, ''))}
               className="font-mono"
@@ -167,6 +169,18 @@ export default function PoolExplorer(props: Props) {
           is a subnet’s average after validator take.
         </p>
       )}
+      <SandboxWelcome
+        // Not over the opening animation or while trading is on hold, and not for someone who has already placed an order here.
+        ready={
+          shownNetwork === network &&
+          !loading &&
+          pricesLive &&
+          wallet.mode === 'sandbox' &&
+          Boolean(wallet.balancesKnown) &&
+          jobs.length === 0
+        }
+        freeTao={wallet.freeTao}
+      />
     </AppShell>
   )
 }

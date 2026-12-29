@@ -1,17 +1,18 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 import { SubnetPicker } from '../../../components/trade/SubnetPicker'
-import { ConfirmMainnet, type MainnetOrder } from '../../../components/trade/ConfirmMainnet'
+import { ConfirmOrder, type OrderToConfirm } from '../../../components/trade/ConfirmOrder'
 import { shortKey, ValidatorPicker } from '../../../components/trade/ValidatorPicker'
 import { Button } from '../../../components/ui/Button'
 import { Card } from '../../../components/ui/Card'
 import { Field, Input } from '../../../components/ui/Field'
 import { Segmented } from '../../../components/ui/Segmented'
+import { TaoUnit } from '../../../components/ui/TaoLogo'
 import { useTaoRoute } from '../../../context/TaoRouteContext'
 import { cn } from '../../../lib/cn'
 import { balanceError, formatBalance, roundDown, sliceError, stakeable, stakeableInSlices } from '../../../lib/balance'
-import { changeTone, formatChange, formatPrice, formatSigned, formatTao, subnetLabel } from '../../../lib/format'
-import { quoteTrade } from '../../../lib/trade'
+import { changeTone, formatAlpha, formatChange, formatPrice, formatSigned, formatTao, subnetLabel } from '../../../lib/format'
+import { amountReceived, quoteTrade } from '../../../lib/trade'
 import { useOnChange } from '../../../lib/useOnChange'
 import { exampleTrade, startingAmount, type NetworkId, type Watcher, type WatcherExecutionMode, type WatcherKind } from '../../../data/mockData'
 import type { TradeDraft } from '../../../types/routes'
@@ -38,8 +39,8 @@ function readLastNetuid(fallback: number): number {
 }
 
 export function CreateWatcher({ initialKind, trade, network, onCreate }: Props) {
-  const { loading, subnets, getSubnet, wallet, dryRunReason, realTao, needsUnlock, setWalletOpen } = useTaoRoute()
-  const [confirming, setConfirming] = useState<MainnetOrder | null>(null)
+  const { loading, subnets, getSubnet, wallet, dryRunReason, needsUnlock, setWalletOpen } = useTaoRoute()
+  const [confirming, setConfirming] = useState<OrderToConfirm | null>(null)
   const known = !loading && Boolean(wallet.balancesKnown)
   const [kind, setKind] = useState(initialKind)
   const [netuid, setNetuid] = useState(() => readLastNetuid(trade?.netuid ?? exampleTrade.netuid))
@@ -167,14 +168,17 @@ export function CreateWatcher({ initialKind, trade, network, onCreate }: Props) 
     )
   }
 
-  /** Real TAO asks first. This is the only time, as the order goes out by itself later. */
+  /** Asks first, unless it can only be a dry run. This is the only time, as the order goes out by itself later. */
   const submit = (event: React.FormEvent) => {
     event.preventDefault()
     if (needsUnlock) return setWalletOpen(true)
     if (invalid || creating) return
-    if (!realTao) return void create()
-    const rows: MainnetOrder['rows'] = [
-      ['Wallet', `${wallet.walletName} (${wallet.address})`],
+    if (dryRunReason) return void create()
+    // At the target price the same position is worth more or less, and the pool holds more or less TAO.
+    const moved = targetPrice / spot
+    const tradedTao = side === 'unstake' && wallet.mode === 'local' ? Math.min(amountTao, balanceTao * moved) : amountTao
+    const received = amountReceived(subnet.liquidityTao * Math.sqrt(moved), targetPrice, tradedTao, side)
+    const rows: OrderToConfirm['rows'] = [
       ['Order', label],
       ['Subnet', subnetLabel(subnet)],
       ['When the price', `${direction === 'up' ? 'rises' : 'falls'} to ${formatPrice(targetPrice)} TAO`],
@@ -182,10 +186,13 @@ export function CreateWatcher({ initialKind, trade, network, onCreate }: Props) 
     ]
     if (side === 'stake') rows.push(['Validator', validator ? shortKey(validator) : 'The recommended one at that time'])
     rows.push(['Sent', isInstant ? 'All at once' : `In slices, under ${maxSlippagePct}% slippage each`])
+    rows.push(['You get about', side === 'stake' ? formatAlpha(received) : formatTao(received, received < 1 ? 4 : 2)])
     setConfirming({
-      title: 'Watch with real TAO?',
+      title: 'Create this watcher?',
       rows,
-      note: 'When the price gets there, Lexeme sends this without asking again. It has to be running, with your wallet unlocked.',
+      note: `When the price gets there, Lexeme sends this without asking again.${
+        wallet.mode === 'local' ? ' It has to be running, with your wallet unlocked.' : ''
+      }`,
       action: 'Create watcher',
       send: () => void create(),
     })
@@ -279,7 +286,7 @@ export function CreateWatcher({ initialKind, trade, network, onCreate }: Props) 
             <Input
               id="watcher-target"
               className={cn('font-mono', targetError && INVALID)}
-              suffix="TAO"
+              suffix={<TaoUnit />}
               inputMode="decimal"
               autoComplete="off"
               value={target}
@@ -318,7 +325,7 @@ export function CreateWatcher({ initialKind, trade, network, onCreate }: Props) 
             <Input
               id="watcher-amount"
               className={cn('font-mono', amountError && INVALID)}
-              suffix="TAO"
+              suffix={<TaoUnit />}
               inputMode="decimal"
               autoComplete="off"
               value={amount}
@@ -391,7 +398,7 @@ export function CreateWatcher({ initialKind, trade, network, onCreate }: Props) 
           </Button>
         </div>
       </form>
-      <ConfirmMainnet order={confirming} onClose={() => setConfirming(null)} />
+      <ConfirmOrder order={confirming} onClose={() => setConfirming(null)} />
     </Card>
   )
 }

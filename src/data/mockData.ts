@@ -61,7 +61,7 @@ export const confirmBlocks = 1
 
 /** Order Builder starting values; subnet, amount and slippage come from exampleTrade. */
 export const twapDefaults = {
-  intervalBlocks: 10,
+  intervalBlocks: 5,
   autoPause: true,
   validator: null,
   priceLimit: false,
@@ -201,10 +201,14 @@ export type Job = {
   priceLimit?: number | null
   expiresAtBlock?: number | null
   onExpiry?: OnExpiry
+  /** The slice being sent right now, or 0. Stopping the job may be too late for this one. */
+  inFlight?: number
   /** The next slice is held back by the price limit. */
   waitingForPrice?: boolean
   /** Why the job was paused, when the router did it. On a dry run, why the wallet could not carry it out. */
   pauseReason?: string
+  /** Paused, and too little stake is left for the next slice, so resuming would only pause it again. */
+  shortOfStake?: boolean
   /** What the filled part lost in all, against the price before the first slice. Null when there is no such price. */
   costPct?: number | null
   /** Executed slices, oldest first. */

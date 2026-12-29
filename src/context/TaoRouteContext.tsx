@@ -169,6 +169,9 @@ const STATS_CHECKS = 30
 const FILL_CHECK_MS = 700
 const FILL_CHECKS = 45
 
+/** Changes whenever a slice starts, lands or fails, or the job is stopped. */
+const progress = (job: Job) => `${job.status} ${job.log.length} ${job.inFlight ?? 0}`
+
 /** The same wallet on another network, where its balances are not known yet. */
 function withoutBalances(wallet: WalletResponse, network: NetworkId): WalletResponse {
   return { ...wallet, network, freeTao: 0, stakedTao: 0, otherStakedTao: 0, stakedByNetuid: {}, balancesKnown: false }
@@ -355,13 +358,14 @@ export function TaoRouteProvider({
   )
   const jobs = current ? jobData : NO_JOBS
   const watchers = current ? watcherData : NO_WATCHERS
-  // Jobs with a slice going out now, and how many each has filled so far.
+  // Jobs with a slice going out now, and how far each has come. One that was stopped mid-send still has a result to wait for.
   const sending = jobs
     .filter((job) => {
       const last = job.log[job.log.length - 1]
+      if (job.inFlight) return true
       return job.status === 'running' && !job.waitingForPrice && (!last || currentBlock >= last.block + job.intervalBlocks)
     })
-    .map((job) => `${job.id}:${job.log.length}`)
+    .map((job) => `${job.id}:${progress(job)}`)
     .join()
   useEffect(() => {
     if (!sending) return
@@ -372,7 +376,7 @@ export function TaoRouteProvider({
     const check = async () => {
       const live = await api.getJobs(network).catch(() => [])
       if (stopped) return
-      const moved = live.some((job) => before.has(job.id) && (job.status !== 'running' || String(job.log.length) !== before.get(job.id)))
+      const moved = live.some((job) => before.has(job.id) && progress(job) !== before.get(job.id))
       if (moved) void refreshAll()
       else if (++checks < FILL_CHECKS) timer = window.setTimeout(() => void check(), FILL_CHECK_MS)
     }

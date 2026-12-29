@@ -14,7 +14,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 
 from .config import TAO_SUPPLY, NetworkId, allowed_hosts, allowed_origins, api_token, public_demo
-from .engine import ExecutionEngine
+from .engine import PAUSED_BY_USER, ExecutionEngine
 from .errors import LexemeError
 from .models import (
     Job,
@@ -269,7 +269,7 @@ async def list_jobs(
     status: Optional[str] = Query(None),
     network: Optional[NetworkId] = Query(None),
 ):
-    return storage.list_jobs(status=status, network=network, wallet_key=client.wallet_key)
+    return await engine.recheck_paused(storage.list_jobs(status=status, network=network, wallet_key=client.wallet_key))
 
 
 @app.get("/api/jobs/{job_id}", response_model=Job)
@@ -279,14 +279,16 @@ async def get_job(job_id: str):
     job = storage.get_job(job_id)
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
-    return job
+    return (await engine.recheck_paused([job]))[0]
 
 
 @app.post("/api/jobs/{job_id}/pause", response_model=Job)
 async def pause_job(job_id: str):
     if not storage.owns("jobs", job_id, client.wallet_key):
         raise HTTPException(status_code=404, detail="Job not found")
-    job = storage.update_job_status(job_id, "paused", pause_reason="Paused by operator.")
+    job = storage.get_job(job_id)
+    if job and job.status == "running":  # It may have finished since the page was drawn
+        job = storage.update_job_status(job_id, "paused", pause_reason=PAUSED_BY_USER)
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
     return job
@@ -307,7 +309,9 @@ async def resume_job(job_id: str):
 async def abort_job(job_id: str):
     if not storage.owns("jobs", job_id, client.wallet_key):
         raise HTTPException(status_code=404, detail="Job not found")
-    job = storage.update_job_status(job_id, "aborted", pause_reason="Aborted by operator.")
+    job = storage.get_job(job_id)
+    if job and job.status in ("running", "paused"):  # It may have finished since the page was drawn
+        job = storage.update_job_status(job_id, "aborted", pause_reason="Aborted by operator.")
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
     return job

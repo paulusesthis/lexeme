@@ -10,7 +10,24 @@ type Props = { job: Job; remainingTao: number; onCancel: () => void; onConfirm: 
 /** Sits under the job it is about, so the row stays in view while deciding. */
 export function AbortConfirm({ job, remainingTao, onCancel, onConfirm }: Props) {
   const { wallet } = useTaoRoute()
-  const left = job.totalSlices - job.log.length
+  const sending = Boolean(job.inFlight)
+  const waiting = job.totalSlices - job.log.length
+  const left = sending ? waiting - 1 : waiting
+  const leftTao = waiting > 0 ? (remainingTao * left) / waiting : 0
+  const rest = left === 1 ? 'slice' : `${left} slices`
+  const text =
+    job.type === 'Validator'
+      ? sending
+        ? 'The move is already being sent, so it may still go through.'
+        : 'Your stake stays with its current validator.'
+      : [
+          sending && `Slice ${job.inFlight} is already being sent, so it may still go through.`,
+          left > 0 && `The ${sending ? 'other' : 'remaining'} ${rest} (${formatTao(leftTao)}) will not be sent.`,
+          job.log.length > 0 && `Filled slices stay ${wallet.mode === 'local' ? 'on chain' : 'in your sandbox'}.`,
+          'This can’t be undone.',
+        ]
+          .filter(Boolean)
+          .join(' ')
   return (
     <div
       role="alertdialog"
@@ -24,9 +41,7 @@ export function AbortConfirm({ job, remainingTao, onCancel, onConfirm }: Props) 
           Abort {job.label}?
         </p>
         <p id={`${job.id}-confirm-text`} className="mt-1 text-ink/75">
-          {job.type === 'Validator'
-            ? 'Your stake stays with its current validator.'
-            : `The remaining ${left} slices (${formatTao(remainingTao)}) will not be sent. Filled slices stay ${wallet.mode === 'local' ? 'on chain' : 'in your sandbox'}. This can’t be undone.`}
+          {text}
         </p>
       </div>
       <div className="flex gap-2">

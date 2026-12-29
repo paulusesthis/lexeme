@@ -10,6 +10,7 @@ import { Field, Input, Select } from '../../../components/ui/Field'
 import { Segmented } from '../../../components/ui/Segmented'
 import { useTaoRoute } from '../../../context/TaoRouteContext'
 import { Range } from '../../../components/ui/Range'
+import { TaoUnit } from '../../../components/ui/TaoLogo'
 import { balanceError, formatBalance, roundDown, sliceError } from '../../../lib/balance'
 import { blocksToMinutes, formatDuration, formatMinutes, formatPrice } from '../../../lib/format'
 import { twapIntervals, twapTimeLimits, type Job, type NetworkId, type OnExpiry } from '../../../data/mockData'
@@ -63,6 +64,8 @@ export function OrderBuilder({
   const amountError = known ? overBalance || sliceError(sliceCount) : ''
   const ready = known && amountTao > 0 && !amountError
   const limitPrice = alphaPrice * (1 + ((staking ? 1 : -1) * order.priceLimitPct) / 100)
+  const verb = staking ? 'Stake' : 'Unstake'
+  const action = ready ? `${verb} ${roundDown(amountTao).toLocaleString('en-US', { maximumFractionDigits: 4 })} TAO` : verb
   // The sandbox is already play money, so a rehearsal there would only be a second button.
   const canDryRun = wallet.mode === 'local'
 
@@ -117,7 +120,7 @@ export function OrderBuilder({
             min={0}
             step="any"
             placeholder="0.00"
-            suffix="TAO"
+            suffix={<TaoUnit />}
             value={order.amount}
             aria-invalid={Boolean(amountError)}
             aria-describedby={amountError ? 'twap-amount-error' : undefined}
@@ -265,13 +268,13 @@ export function OrderBuilder({
             disabled={!needsUnlock && (!ready || dryRunOnly || status === 'started' || pending !== null)}
             onClick={needsUnlock ? () => setWalletOpen(true) : onStart}
           >
-            {needsUnlock ? 'Unlock wallet' : status === 'started' ? 'TWAP started' : 'Start TWAP'}
+            {needsUnlock ? 'Unlock wallet' : status === 'started' ? 'Order started' : action}
           </Button>
         </div>
-        <div role="status" className="mt-3 text-[13px] leading-5 text-muted">
+        <div role="status" className="mt-3 text-[13px] leading-5 text-muted empty:mt-0">
           {status === 'started' ? (
             <>
-              <span className="text-ink">TWAP started with {sliceCount} {sliceCount === 1 ? 'slice' : 'slices'}.</span>{' '}
+              <span className="text-ink">Order started with {sliceCount} {sliceCount === 1 ? 'slice' : 'slices'}.</span>{' '}
               <TextButton onClick={onViewJobs}>
                 View it in Jobs <ArrowRight className="size-3.5" aria-hidden="true" />
               </TextButton>
@@ -287,9 +290,7 @@ export function OrderBuilder({
             `${dryRunReason} Try any amount, nothing is sent.`
           ) : canDryRun ? (
             'A dry run works out every slice at live prices, and checks your key and balance. Nothing is sent.'
-          ) : (
-            'You are in the sandbox, so this uses play money at live prices.'
-          )}
+          ) : null}
         </div>
       </div>
     </Card>

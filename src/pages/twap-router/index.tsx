@@ -1,13 +1,13 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 import { AppShell } from '../../components/layout/AppShell'
-import { ConfirmMainnet, type MainnetOrder } from '../../components/trade/ConfirmMainnet'
+import { ConfirmOrder, type OrderToConfirm } from '../../components/trade/ConfirmOrder'
 import { readValidators, shortKey } from '../../components/trade/ValidatorPicker'
 import { LoadingState } from '../../components/ui/LogoLoader'
 import { useTaoRoute } from '../../context/TaoRouteContext'
 import { formatBalance, roundDown, stakeableInSlices } from '../../lib/balance'
-import { blocksToMinutes, formatMinutes, formatTao, subnetLabel } from '../../lib/format'
-import { capUnderLimit, quoteTrade, slicesWithinLimit } from '../../lib/trade'
+import { blocksToMinutes, formatAlpha, formatMinutes, formatTao, subnetLabel } from '../../lib/format'
+import { amountReceived, capUnderLimit, quoteTrade, slicesWithinLimit } from '../../lib/trade'
 import { useOnChange } from '../../lib/useOnChange'
 import { confirmBlocks, exampleTrade, startingAmount, twapDefaults, type Job } from '../../data/mockData'
 import type { AppScreenProps } from '../../types/routes'
@@ -41,9 +41,9 @@ function saveLastNetuid(netuid: number) {
 /** Route: /app/twap. Opens on the last subnet visited, or on ?subnet=<netuid>. */
 export default function TwapRouter(props: Props) {
   const { state, side, network = 'testnet', trade, onNetworkChange, onNavigate } = { ...args, ...props }
-  const { loading, offline, subnets, getSubnet, wallet, currentBlock, submitTwap, dryRunReason, realTao } = useTaoRoute()
+  const { loading, offline, subnets, getSubnet, wallet, currentBlock, submitTwap, dryRunReason } = useTaoRoute()
   const [status, setStatus] = useState(state as OrderState)
-  const [confirming, setConfirming] = useState<MainnetOrder | null>(null)
+  const [confirming, setConfirming] = useState<OrderToConfirm | null>(null)
   const [dryRunJob, setDryRunJob] = useState<Job | null>(null)
   const [pending, setPending] = useState<OrderState | null>(null)
   const sending = useRef(false)
@@ -137,30 +137,46 @@ export default function TwapRouter(props: Props) {
     setStatus(dryRun ? 'dry-run' : 'started')
   }
 
-  /** Real TAO asks first, and goes to the validator named there even if the recommendation changes meanwhile. */
+  /** Every order asks first, and goes to the validator named there even if the recommendation changes meanwhile. */
   const start = async () => {
-    if (!realTao) return runOrder(false)
     const staking = order.side === 'stake'
+    if (staking) setPending('started') // The list is nearly always here already, but it can still be on its way
     const list = staking ? await readValidators(order.netuid, network).catch(() => null) : null
+    if (staking) setPending(null)
     const validator = order.validator ? list?.find(({ hotkey }) => hotkey === order.validator) : list?.[0]
     const hotkey = order.validator ?? validator?.hotkey ?? null
-    const rows: MainnetOrder['rows'] = [
-      ['Wallet', `${wallet.walletName} (${wallet.address})`],
-      ['Amount', formatBalance(amountTao)],
-      ['Subnet', subnetLabel(getSubnet(order.netuid))],
-    ]
-    if (staking) rows.push(['Validator', hotkey ? `${validator?.name || 'Unnamed'} (${shortKey(hotkey)})` : 'None is paying stakers now'])
+    const waits = goesNow < quote.slices
+    const nowTao = waits ? goesNow * quote.sliceTao : amountTao
+    const { costTao, costPct } = quoteTrade(liquidityTao, nowTao)
+    const received = amountReceived(liquidityTao, alphaPrice, nowTao, order.side)
+
+    const rows: OrderToConfirm['rows'] = [['Subnet', subnetLabel(getSubnet(order.netuid))]]
+    if (staking) {
+      const none = list ? 'None is paying stakers now' : 'Could not be read'
+      rows.push(['Validator', hotkey ? `${validator?.name || 'Unnamed'} (${shortKey(hotkey)})` : none])
+    }
     rows.push([
       'Slices',
       goesNow > 1 ? `${quote.slices}, over ${formatMinutes(blocksToMinutes((quote.slices - 1) * paced.intervalBlocks))} or more` : String(quote.slices),
     ])
     if (priceLimitPct) rows.push(['Price limit', `${priceLimitPct}% ${staking ? 'above' : 'below'} the price now`])
-    rows.push(['Costs about', `${formatTao(quote.costTao, quote.costTao < 0.1 ? 4 : 2)} (${quote.costPct.toFixed(2)}%)`])
+    // The rest may never go out, so the figures below are only for the part that does.
+    if (waits) rows.push(['Fits the limit now', formatBalance(nowTao)])
+    if (nowTao > 0) {
+      rows.push(['Costs about', `${formatTao(costTao, costTao < 0.1 ? 4 : 2)} (${costPct.toFixed(2)}%)`])
+      rows.push(['You get about', staking ? formatAlpha(received) : formatTao(received, received < 1 ? 4 : 2)])
+    }
+    const verb = staking ? 'Stake' : 'Unstake'
     setConfirming({
-      title: `${staking ? 'Stake' : 'Unstake'} real TAO?`,
+      title: `${verb} ${formatBalance(amountTao)}?`,
       rows,
-      note: quote.slices > 1 ? 'You can stop the slices that are still waiting in Jobs.' : undefined,
-      action: `${staking ? 'Stake' : 'Unstake'} ${formatBalance(amountTao)}`,
+      note: [
+        staking && `Alpha is SN${order.netuid}’s own token.`,
+        quote.slices > 1 && 'You can stop the slices that are still waiting in Jobs.',
+      ]
+        .filter(Boolean)
+        .join(' '),
+      action: verb,
       send: () => void runOrder(false, hotkey),
     })
   }
@@ -230,7 +246,7 @@ export default function TwapRouter(props: Props) {
           )}
         </div>
       </div>
-      <ConfirmMainnet order={confirming} onClose={() => setConfirming(null)} />
+      <ConfirmOrder order={confirming} onClose={() => setConfirming(null)} />
     </AppShell>
   )
 }

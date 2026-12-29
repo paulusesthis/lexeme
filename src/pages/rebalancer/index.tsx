@@ -1,7 +1,7 @@
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react'
 
 import { AppShell } from '../../components/layout/AppShell'
-import { ConfirmMainnet, type MainnetOrder } from '../../components/trade/ConfirmMainnet'
+import { ConfirmOrder, type OrderToConfirm } from '../../components/trade/ConfirmOrder'
 import { Button } from '../../components/ui/Button'
 import { LoadingState } from '../../components/ui/LogoLoader'
 import { EmptyState, Section } from '../../components/ui/Section'
@@ -29,7 +29,7 @@ type Props = Partial<typeof args> & AppScreenProps
 /** Route: /app/rebalancer */
 export default function Rebalancer(props: Props) {
   const { state, network = 'testnet', onNetworkChange, onNavigate } = { ...args, ...props }
-  const { wallet, subnets, submitRebalance, realTao } = useTaoRoute()
+  const { wallet, subnets, submitRebalance } = useTaoRoute()
   const loading = !wallet.balancesKnown
 
   const hasStake = wallet.stakedTao >= 0.005
@@ -42,7 +42,7 @@ export default function Rebalancer(props: Props) {
 
   const [targets, setTargets] = useState<TargetWeight[]>(() => defaultLiveTargets)
   const [status, setStatus] = useState<PlanState>(() => statusFor(state))
-  const [confirming, setConfirming] = useState<MainnetOrder | null>(null)
+  const [confirming, setConfirming] = useState<OrderToConfirm | null>(null)
   const [dryRunJob, setDryRunJob] = useState<Job | null>(null)
   const [pending, setPending] = useState<PlanState | null>(null)
   const sending = useRef(false)
@@ -84,16 +84,14 @@ export default function Rebalancer(props: Props) {
     setStatus(dryRun ? 'dry-run' : 'queued')
   }
 
-  /** Real TAO asks first. */
+  /** Every rebalance asks first. */
   const execute = () => {
-    if (!realTao) return void run(false)
     const moved = steps.reduce((sum, step) => sum + (step.action === 'Unstake' ? step.amountTao : 0), 0)
     const names = (action: 'Unstake' | 'Stake') =>
       steps.filter((step) => step.action === action).map((step) => `SN${step.netuid}`).join(', ')
     setConfirming({
-      title: 'Rebalance with real TAO?',
+      title: 'Rebalance your stake?',
       rows: [
-        ['Wallet', `${wallet.walletName} (${wallet.address})`],
         ['Moves', `about ${formatTao(moved)}`],
         ['Out of', names('Unstake')],
         ['Into', names('Stake')],
@@ -186,7 +184,7 @@ export default function Rebalancer(props: Props) {
           </Section>
         </div>
       )}
-      <ConfirmMainnet order={confirming} onClose={() => setConfirming(null)} />
+      <ConfirmOrder order={confirming} onClose={() => setConfirming(null)} />
     </AppShell>
   )
 }

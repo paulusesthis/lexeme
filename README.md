@@ -67,7 +67,7 @@ You can use it from the web terminal, an [AI assistant](#ai-assistants), the [co
 | You get | What it means |
 | --- | --- |
 | **A cap on every slice** | No single transaction can lose more to slippage than you allow. The chain enforces it too. |
-| **Time to change your mind** | Pause or abort partway, and the slices still waiting are never sent. An order sent all at once cannot be stopped. |
+| **Time to change your mind** | Pause or abort partway, and the slices still waiting are never sent. One already on its way to the chain can still go through. An order sent all at once cannot be stopped. |
 | **A pause when the pool changes** | The pool is read again before each slice. If the slice would now pass your cap, the order pauses. |
 | **A limit on the price** | With a [price limit](#price-limit), slices wait while the price is too far from where it started. The order may not finish. |
 
@@ -116,7 +116,7 @@ npm run dev
    ```
 2. In the web terminal, switch to **Testnet**, open the wallet menu at the top right, choose **main** and enter your passphrase.
 3. Click **Faucet** to get free testnet TAO.
-4. In **TWAP Router**, choose a subnet where the Validator box shows an APY, such as SN27. Enter a small amount and click **Start TWAP**.
+4. In **TWAP Router**, choose a subnet where the Validator box shows an APY, such as SN27. Enter a small amount and click **Stake**, then check the order and confirm it.
 5. Open the order in **Jobs**. Each slice links to its block on a public explorer.
 
 **Already have a `btcli` wallet?** Lexeme lists it and shows its balances, but cannot sign with its key file. To trade with it, import its mnemonic under a new name with `lexeme wallet create --name <new name> --mnemonic "<words>"`.
@@ -205,7 +205,7 @@ We also replayed orders that cost 3% on their own over the same 10 hours, with a
 
 ### Automated tests
 
-187 backend tests run against a simulated chain, so they need no wallet or network. GitHub runs them on every push, along with the type check and build of the web terminal. They cover:
+200 backend tests run against a simulated chain, so they need no wallet or network. GitHub runs them on every push, along with the type check and build of the web terminal. They cover:
 
 - **Orders:** slicing, slippage caps, price limits, rebalancing, and pause, resume and abort.
 - **Failures:** a lost connection, a restart in the middle of a slice, and two orders on the same subnet.
@@ -316,7 +316,7 @@ Every route and its fields are described at `/openapi.json`, using the same toke
 ## Security
 
 - **Your key stays with you.** It is encrypted with your passphrase (Argon2id and XSalsa20-Poly1305) in `~/.bittensor/wallets/` and only decrypted in memory. After a restart, unlock the wallet once so Lexeme can sign again. Until you do, the web terminal warns you, and an order that comes due is paused instead of sent.
-- **Mainnet is locked by default.** Live mainnet orders need `LEXEME_ALLOW_MAINNET=1` and an encrypted key, and the web terminal asks you to confirm each one. An unencrypted key can only do dry runs there. The sandbox trades play money, so it is never locked.
+- **Mainnet is locked by default.** Live mainnet orders need `LEXEME_ALLOW_MAINNET=1` and an encrypted key, and the web terminal warns you that the TAO is real before each one. An unencrypted key can only do dry runs there. The sandbox trades play money, so it is never locked.
 - **The local API is protected.** It checks the token, host and origin of each request, so other websites cannot place orders through it.
 - **The live demo cannot sign.** It has no wallets, and each visitor gets a separate sandbox.
 

@@ -21,6 +21,7 @@ from .amm import move_limit_price, stake_limit_price, unstake_limit_price
 from .config import (
     BLOCK_SECONDS,
     DEFAULT_VALIDATOR_TAKE,
+    DUST_TAO,
     DEFAULT_WALLET_NAME,
     ENDPOINTS,
     HISTORY_ENDPOINTS,
@@ -579,6 +580,41 @@ def submission_error(exc: Exception) -> LexemeError:
     return LexemeError(UNCONFIRMED_MESSAGE)
 
 
+LEFT_TO_SELL = "left to sell on SN"  # In both messages below, so a pause for this reason can be recognised
+
+
+def short_of_stake(netuid: int, needed_tao: float, left_tao: float, moving: bool = False, elsewhere: bool = False) -> str:
+    """Why a slice cannot sell what was planned. `elsewhere` is when other validators on the subnet still hold some."""
+    where = f"SN{netuid}" + (" with the validator this slice sells from" if elsewhere else "")
+    if left_tao < DUST_TAO:
+        return f"There is nothing left to sell on {where}. You can abort this order."
+    then = "make a new plan if you still want to move the rest" if moving else "unstake the rest if you still want to"
+    return (
+        f"This slice needs {needed_tao:.4g} TAO, but only {left_tao:.4g} TAO is left to sell on {where}. "
+        f"Abort this order, then {then}."
+    )
+
+
+def sale_shortage(
+    positions: list[StakePosition], netuid: int, sale: tuple[str, int], price: float, moving: bool = False
+) -> Optional[str]:
+    """What to say if the validator no longer holds what this sale planned, or None if it does."""
+    hotkey, planned = sale
+    held = sum(p.alpha_rao for p in positions if p.netuid == netuid and p.hotkey == hotkey)
+    if held >= planned * 0.98:
+        return None
+    others = sum(p.alpha_rao for p in positions if p.netuid == netuid) - held
+    worth = price / RAO
+    return short_of_stake(netuid, planned * worth, held * worth, moving, elsewhere=others * worth >= DUST_TAO)
+
+
+def sandbox_shortage(netuid: int, amount_tao: float, available: float, moving: bool = False) -> Optional[str]:
+    # Amounts are kept to 4 decimals, so the last slice may be a hair over what is left.
+    if amount_tao <= available + max(0.001, amount_tao * 0.02):
+        return None
+    return short_of_stake(netuid, amount_tao, available, moving)
+
+
 def build_stake_call(
     *,
     direction: str,
@@ -609,9 +645,10 @@ def build_stake_call(
         if sale is None:  # Jobs saved before sales were planned per validator
             return pick_unstake_position(positions, from_subnet, alpha_rao)
         hotkey, planned = sale
+        shortage = sale_shortage(positions, from_subnet, sale, alpha_price, moving=from_netuid is not None)
+        if shortage:
+            raise LexemeError(shortage)
         held = sum(p.alpha_rao for p in positions if p.netuid == from_subnet and p.hotkey == hotkey)
-        if held < planned * 0.98:
-            raise LexemeError(f"Your stake on SN{from_subnet} has changed since this order was placed.")
         return hotkey, min(held, planned)
 
     if from_netuid is not None and to_netuid is not None:
@@ -1490,6 +1527,18 @@ class SubtensorClient:
         self._cache_stakes[ckey] = (time.time(), positions)
         return positions
 
+    async def missing_stake(
+        self, network: NetworkId, netuid: int, amount_tao: float, sale: Optional[tuple[str, int]], moving: bool
+    ) -> Optional[str]:
+        """Why the selected wallet could not sell this now, or None if it could."""
+        if self._wallet_mode != "local":
+            return sandbox_shortage(netuid, amount_tao, self._load_sandbox(network)[1].get(netuid, 0.0), moving)
+        if sale is None:
+            return None
+        positions = await self.get_stake_positions(network, self.address_of(self._selected_wallet_name))
+        pool = (await self.get_live_pools(network)).get(netuid)
+        return sale_shortage(positions, netuid, sale, pool.alphaPrice, moving) if pool else None
+
     async def get_held_yields(self, network: NetworkId) -> dict[int, Optional[float]]:
         """
         Net APY this wallet earns on each subnet it holds, from the validators its stake is really with.
@@ -1651,6 +1700,7 @@ class SubtensorClient:
         sale: Optional[tuple[str, int]],
         validator: Optional[str],
         price_limit: Optional[float] = None,
+        before_send: Optional[Callable[[], None]] = None,
     ) -> tuple[str, int]:
         """Blocking SubstrateInterface sign + submit, run via asyncio.to_thread."""
         from substrateinterface import Keypair, SubstrateInterface  # type: ignore
@@ -1689,6 +1739,8 @@ class SubtensorClient:
             )
             call = substrate.compose_call(call_module="SubtensorModule", call_function=name, call_params=params)
             extrinsic = substrate.create_signed_extrinsic(call=call, keypair=keypair)
+            if before_send:
+                before_send()
             try:
                 receipt = substrate.submit_extrinsic(extrinsic, wait_for_inclusion=True)
                 error = None if receipt.is_success else receipt.error_message or "Transaction failed."
@@ -1719,10 +1771,12 @@ class SubtensorClient:
         wallet_key: Optional[str] = None,
         validator: Optional[str] = None,
         price_limit: Optional[float] = None,
+        before_send: Optional[Callable[[], None]] = None,
     ) -> tuple[Optional[str], int]:
         """
         Execute one slice on-chain (when dry_run=False and local coldkey is selected)
         or run a dry-run or sandbox simulation.
+        `before_send` runs at the last moment a real transaction can still be held back, and raises to do so.
         Returns (extrinsic_hash_or_None, block_number).
         """
         if dry_run:
@@ -1757,6 +1811,7 @@ class SubtensorClient:
                     sale,
                     validator,
                     price_limit,
+                    before_send,
                 )
             finally:
                 # Whatever happened, re-read balances from the chain next time.
@@ -1770,11 +1825,9 @@ class SubtensorClient:
         source = netuid if from_netuid is None else from_netuid
         selling = direction in ("unstake", "validator") or from_netuid is not None
         available = staked.get(source, 0.0) if selling else free
-        # Amounts are kept to 4 decimals, so the last slice may be a hair over what is left.
-        if amount_tao > available + max(0.001, amount_tao * 0.02):
-            raise LexemeError(
-                f"Not enough stake on SN{source} for this slice." if selling else "Not enough free TAO for this slice."
-            )
+        shortage = sandbox_shortage(source, amount_tao, available, moving=from_netuid is not None)
+        if shortage:
+            raise LexemeError(shortage if selling else "Not enough free TAO for this slice.")
         amount_tao = min(amount_tao, available)
         validators = self._sandbox_validators(network)
 

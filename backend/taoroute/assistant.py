@@ -87,6 +87,7 @@ def _job(job: Job) -> dict[str, Any]:
         "done_tao": round(min(sent, job.amountTao), 4),
         "slices_done": len(job.log),
         "slices_total": job.totalSlices,
+        "slice_being_sent": job.inFlight or None,
         "total_cost_pct": job.costPct,
         "validator": {"name": _name(job.validatorName), "hotkey": job.validatorHotkey} if job.validatorHotkey else None,
         "price_limit": job.priceLimit,
@@ -410,7 +411,7 @@ def build_server(
     async def stop_order(
         order: Annotated[str, Field(description="Its label in list_orders, such as J-012 or W-003")],
     ) -> dict[str, Any]:
-        """Stop an order or remove a price target. Slices already sent are not undone."""
+        """Stop an order or remove a price target. Slices already sent are not undone, and one being sent may still go through."""
         wallet_key = use_active_wallet()
         label = order.strip().upper()
         job = next((j for j in storage.list_jobs(wallet_key=wallet_key) if j.label == label), None)

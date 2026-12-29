@@ -52,7 +52,7 @@ export function PlanActions({ stepCount, total, hasStake, status, dryRun, pendin
           {needsUnlock ? 'Unlock wallet' : status === 'queued' ? 'Rebalance started' : 'Rebalance'}
         </Button>
       </div>
-      <p role="status" className="mt-3 text-[13px] leading-5 text-muted">
+      <p role="status" className="mt-3 text-[13px] leading-5 text-muted empty:mt-0">
         {!hasStake ? (
           'You need stake in at least one subnet before you can rebalance.'
         ) : total !== 100 ? (
@@ -77,9 +77,7 @@ export function PlanActions({ stepCount, total, hasStake, status, dryRun, pendin
           dryRunReason
         ) : canDryRun ? (
           'A dry run works out every slice at live prices, and checks your key and stake. Nothing is sent.'
-        ) : (
-          'You are in the sandbox, so this uses play money at live prices.'
-        )}
+        ) : null}
       </p>
     </div>
   )

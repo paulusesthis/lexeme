@@ -114,7 +114,7 @@ class Router:
         direction: TradeDirection = "stake",
         max_slippage: float = 0.5,
         slices: Optional[int] = None,
-        interval_blocks: int = 10,
+        interval_blocks: int = 5,
         auto_pause: bool = True,
         dry_run: Optional[bool] = None,
         validator: Optional[str] = None,

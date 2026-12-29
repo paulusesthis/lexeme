@@ -6,10 +6,10 @@ import time
 import pytest
 
 from taoroute.config import DEMO_MAX_ACTIVE, MAX_SLICES
-from taoroute.errors import InvalidOrder, SlippageExceeded, WalletSwitched
+from taoroute.errors import ChainUnavailable, InvalidOrder, OrderStopped, SlippageExceeded, WalletSwitched
 from taoroute.models import LocalWalletInfo, RebalanceExecuteRequest, TargetWeight, TwapRequest, WatcherCreate
 from taoroute.sdk import Router
-from taoroute.subtensor_client import MARKET_STATS_TTL, RAO, StakePosition, compound_pct, split_sale
+from taoroute.subtensor_client import MARKET_STATS_TTL, RAO, StakePosition, build_stake_call, compound_pct, split_sale
 
 run = asyncio.run
 A, B = "0x" + "aa" * 32, "0x" + "bb" * 32
@@ -338,3 +338,171 @@ def test_router_survives_repeated_calls(monkeypatch):
         assert router.pools()
         # Waiting on a lock ties it to a loop, which is what broke the second call.
         assert [str(e) for e in router._run(crowd())] == ["offline"] * 3
+
+
+@pytest.mark.parametrize("amount, sold", [(100.0, 5000.0), (30.0, 30.0 / 0.018)])
+def test_a_stop_loss_still_sells_after_the_price_has_fallen(engine, chain, storage, local, amount, sold):
+    """5000 Alpha was worth 100 TAO when the watcher was made. At the target it is worth 90, so 100 TAO is not there to sell."""
+    run(engine.create_watcher(WatcherCreate(kind="stop-loss", netuid=1, targetPrice=0.018, amountTao=amount, dryRun=False)))
+    chain.pools[0].alphaPrice = 0.018
+    run(engine._tick_watchers())
+    assert [w.status for w in storage.list_watchers(wallet_key="local:main")] == ["triggered"]
+    [job] = storage.list_jobs(wallet_key="local:main")
+    assert job.amountTao == pytest.approx(min(amount, 90.0))
+    for _ in range(job.totalSlices):
+        chain.block += job.intervalBlocks
+        run(engine._tick_jobs())
+    assert sum(k["sale"][1] for k in chain.sent) / RAO == pytest.approx(sold, rel=1e-3)
+
+
+def test_an_abort_while_prices_are_read_sends_nothing(engine, chain, storage, local, monkeypatch):
+    job = run(engine.submit_twap(order(slices=2)))
+    read = chain.get_live_pools
+
+    async def aborted_meanwhile(*args, **kwargs):
+        storage.update_job_status(job.id, "aborted")
+        return await read(*args, **kwargs)
+
+    monkeypatch.setattr(chain, "get_live_pools", aborted_meanwhile)
+    run(engine._tick_jobs())
+    saved = storage.get_job(job.id)
+    assert not chain.sent and (saved.status, saved.log, saved.inFlight) == ("aborted", [], 0)
+
+
+@pytest.mark.parametrize("status", ["aborted", "paused"])
+def test_a_signed_slice_is_held_back_if_the_order_was_just_stopped(engine, chain, storage, local, monkeypatch, status):
+    """Connecting and signing take seconds. `before_send` is the last look before the transaction leaves."""
+    job = run(engine.submit_twap(order(slices=2)))
+    seen, sent = [], []
+
+    async def execute(**k):
+        seen.append(storage.get_job(job.id).inFlight)
+        storage.update_job_status(job.id, status)
+        k["before_send"]()
+        sent.append(k)
+
+    monkeypatch.setattr(chain, "execute_stake_slice", execute)
+    run(engine._tick_jobs())
+    saved = storage.get_job(job.id)
+    assert (seen, sent) == ([1], []) and (saved.status, saved.log, saved.inFlight) == (status, [], 0)
+
+
+def test_the_check_comes_after_signing_and_before_sending(chain, monkeypatch):
+    import substrateinterface
+
+    steps = []
+
+    class Node:
+        def __init__(self, url):
+            pass
+
+        def compose_call(self, **k):
+            return "call"
+
+        def create_signed_extrinsic(self, **k):
+            steps.append("signed")
+            return "extrinsic"
+
+        def submit_extrinsic(self, *a, **k):
+            steps.append("sent")
+
+        def close(self):
+            steps.append("closed")
+
+    def stopped():
+        steps.append("checked")
+        raise OrderStopped("stopped")
+
+    monkeypatch.setattr(substrateinterface, "SubstrateInterface", Node)
+    words = substrateinterface.Keypair.generate_mnemonic()
+    with pytest.raises(OrderStopped):
+        chain._submit_onchain_sync(
+            "testnet", words, "stake", 1, 1.0, 0.5, 0.02, [], None, None, 0.0, None, "5Hot", None, stopped
+        )
+    assert steps == ["signed", "checked", "closed"]
+
+
+def _real_sale(chain, k):
+    """Build the call as a real slice does, which is where a sale that no longer fits is refused."""
+    held = [StakePosition(h, n, a) for (h, n), a in chain.stake.items() if a > 0]
+    build_stake_call(
+        direction=k["direction"], netuid=k["netuid"], amount_tao=k["amount_tao"], max_slippage_pct=0.5,
+        alpha_price=k["alpha_price"], positions=held, from_netuid=k["from_netuid"], to_netuid=k["to_netuid"],
+        to_alpha_price=k["to_alpha_price"], resolve_hotkey=lambda n: "0x01", sale=k["sale"],
+    )
+
+
+@pytest.mark.parametrize("left, elsewhere, says", [
+    (0, 0, "Paused on slice 2: There is nothing left to sell on SN1. You can abort this order."),
+    (100, 0, "Paused on slice 2: This slice needs 10 TAO, but only 2 TAO is left to sell on SN1. "
+             "Abort this order, then unstake the rest if you still want to."),
+    (0, 700, "Paused on slice 2: There is nothing left to sell on SN1 with the validator this slice sells from. "
+             "You can abort this order."),
+    (495, 0, None),  # Within 2%, so the slice sells what is there
+])
+def test_a_sale_overtaken_by_another_says_what_is_left(engine, chain, storage, local, monkeypatch, left, elsewhere, says):
+    chain.stake, chain.recovery = {(A, 1): 1000 * RAO}, 1.0  # The price stays at 0.02
+    sell = chain.execute_stake_slice
+
+    async def execute(**k):
+        _real_sale(chain, k)
+        return await sell(**{**k, "sale": (k["sale"][0], min(k["sale"][1], chain.stake[(A, 1)]))})
+
+    monkeypatch.setattr(chain, "execute_stake_slice", execute)
+    job = run(engine.submit_twap(order(direction="unstake", amountTao=20, slices=2, maxSlippagePct=5)))
+    run(engine._tick_jobs())
+    chain.stake = {(A, 1): left * RAO, (B, 1): elsewhere * RAO}  # Another order sold it, before slice 2
+    chain.block += 1
+    run(engine._tick_jobs())
+    [seen] = run(engine.recheck_paused([storage.get_job(job.id)]))
+    if says is None:
+        assert (seen.status, seen.shortOfStake) == ("completed", False)
+        return
+    assert (seen.status, seen.shortOfStake, seen.pauseReason) == ("paused", True, says)
+
+    chain.stake[(A, 1)] = 600 * RAO  # Staked again, so it can go on
+    [seen] = run(engine.recheck_paused([storage.get_job(job.id)]))
+    assert not seen.shortOfStake and seen.pauseReason.endswith("enough stake on SN1 for it again, so you can resume.")
+
+
+def test_a_paused_order_is_only_marked_when_we_know(engine, chain, storage, local, monkeypatch):
+    job = run(engine.submit_twap(order(direction="unstake", amountTao=20, slices=2, maxSlippagePct=5)))
+
+    def seen(reason):
+        storage.update_job_status(job.id, "paused", pause_reason=reason)
+        [j] = run(engine.recheck_paused([storage.get_job(job.id)]))
+        return j.shortOfStake, j.pauseReason
+
+    assert seen("Paused by operator.") == (False, "Paused by operator.")
+    chain.stake = {}
+    nothing = "There is nothing left to sell on SN1. You can abort this order."
+    assert seen("Paused by operator.") == (True, f"Paused on slice 1: {nothing}")
+    # This one may have gone through, which is worth knowing, so it stays.
+    assert seen("Lost contact, so it may have gone through.") == (True, f"Lost contact, so it may have gone through. {nothing}")
+
+    async def down(*a, **k):
+        raise ChainUnavailable("down")
+
+    monkeypatch.setattr(chain, "get_stake_positions", down)
+    assert seen("Paused by operator.") == (False, "Paused by operator.")
+
+
+def test_a_stake_order_is_never_short_of_stake(engine, storage, chain):
+    job = run(engine.submit_twap(order(amountTao=5, slices=2)))
+    storage.update_job_status(job.id, "paused", pause_reason="Paused by operator.")
+    [seen] = run(engine.recheck_paused([storage.get_job(job.id)]))
+    assert (seen.shortOfStake, seen.pauseReason) == (False, "Paused by operator.")
+
+
+def test_the_sandbox_says_what_is_left_too(engine, chain, storage):
+    chain._save_sandbox(0.0, {1: 20.0}, network="testnet")
+    first = run(engine.submit_twap(order(direction="unstake", amountTao=20, slices=2, intervalBlocks=5, maxSlippagePct=5)))
+    run(engine._tick_jobs())
+    second = run(engine.submit_twap(order(direction="unstake", amountTao=9, maxSlippagePct=5)))
+    run(engine._tick_jobs())
+    chain.block += 5
+    run(engine._tick_jobs())
+    assert storage.get_job(second.id).status == "completed"
+    [seen] = run(engine.recheck_paused([storage.get_job(first.id)]))
+    assert (seen.status, seen.shortOfStake) == ("paused", True)
+    assert "needs 10 TAO, but only 1 TAO is left to sell on SN1" in seen.pauseReason

@@ -3,11 +3,12 @@ import { motion } from 'framer-motion'
 import { ArrowUpRight, ChevronDown } from 'lucide-react'
 
 import { cn } from '../../lib/cn'
-import { formatBlock, formatTao } from '../../lib/format'
+import { formatBlock, formatNumber } from '../../lib/format'
 import { useTaoRoute } from '../../context/TaoRouteContext'
 import { networks, type NetworkId } from '../../data/mockData'
 import { appPages, type AppRoute, type Navigate } from '../../types/routes'
 import { Logo } from '../ui/Logo'
+import { TaoLogo } from '../ui/TaoLogo'
 import { WalletModal } from './WalletModal'
 
 type Props = {
@@ -120,7 +121,13 @@ export function AppTopBar({ route, network, onNetworkChange, onNavigate }: Props
               {loading || !wallet.balancesKnown ? (
                 <span className="inline-block h-3.5 w-14 animate-pulse rounded bg-white/[0.1] align-middle sm:w-16" aria-label="Loading balance" />
               ) : (
-                formatTao(wallet.freeTao)
+                <span className="flex items-center gap-1.5">
+                  <TaoLogo className="h-[0.9em]" />
+                  <span>
+                    {formatNumber(wallet.freeTao, 2)}
+                    <span className="sr-only"> TAO</span>
+                  </span>
+                </span>
               )}
             </span>
             <span className="hidden h-3.5 w-px bg-line sm:block" aria-hidden="true" />

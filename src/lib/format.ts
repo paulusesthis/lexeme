@@ -10,6 +10,11 @@ export function formatTao(value: number, digits = 2) {
   return `${formatNumber(value, digits)} TAO`
 }
 
+/** 143.81 → "143.81 alpha", 0.0312 → "0.0312 alpha" */
+export function formatAlpha(value: number) {
+  return `${formatNumber(value, value < 1 ? 4 : 2)} alpha`
+}
+
 /** 1.87 → "+1.87", -4.18 → "-4.18" */
 export function formatSigned(value: number, digits = 2) {
   return `${value > 0 ? '+' : ''}${formatNumber(value, digits)}`

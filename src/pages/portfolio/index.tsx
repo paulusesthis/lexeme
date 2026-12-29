@@ -6,6 +6,7 @@ import { LoadingState } from '../../components/ui/LogoLoader'
 import { EmptyState, Section } from '../../components/ui/Section'
 import { SubnetName } from '../../components/ui/SubnetName'
 import { Table, Td, Th, Tr } from '../../components/ui/Table'
+import { TaoLogo } from '../../components/ui/TaoLogo'
 import { useTaoRoute } from '../../context/TaoRouteContext'
 import { api, type WalletResponse } from '../../lib/api'
 import { cn } from '../../lib/cn'
@@ -101,8 +102,12 @@ export default function Portfolio({ network = 'testnet', onNetworkChange, onNavi
         <LoadingState>Reading your balances</LoadingState>
       ) : (
         <>
-          <p className="text-[32px] font-semibold leading-none tracking-[-0.035em] tabular-nums sm:text-[60px]">
-            {formatNumber(totalTao, 2)} <span className="text-muted">TAO</span>
+          <p className="flex items-center gap-[0.28em] text-[32px] font-semibold leading-none tracking-[-0.035em] tabular-nums sm:text-[60px]">
+            <TaoLogo />
+            <span>
+              {formatNumber(totalTao, 2)}
+              <span className="sr-only"> TAO</span>
+            </span>
           </p>
 
           {totalTao > 0 && (

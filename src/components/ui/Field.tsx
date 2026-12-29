@@ -30,15 +30,15 @@ export function Field({
   )
 }
 
-/** Text or number input. `suffix` is a unit such as "TAO" or "%". Add font-mono for numbers. */
+/** Text or number input. `suffix` is a unit such as "%" or <TaoUnit />. Add font-mono for numbers. */
 export function Input({
   suffix,
   className,
   ...rest
-}: React.InputHTMLAttributes<HTMLInputElement> & { suffix?: string }) {
+}: React.InputHTMLAttributes<HTMLInputElement> & { suffix?: React.ReactNode }) {
   return (
     <div className="relative min-w-0">
-      <input className={cn(control, suffix && 'pr-14', className)} {...rest} />
+      <input className={cn(control, Boolean(suffix) && (typeof suffix === 'string' ? 'pr-14' : 'pr-18'), className)} {...rest} />
       {suffix && (
         <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center font-mono text-xs text-muted">
           {suffix}

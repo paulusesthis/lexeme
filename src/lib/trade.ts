@@ -44,6 +44,12 @@ export function capUnderLimit(maxSlippagePct: number, priceLimitPct?: number) {
   return priceLimitPct ? Math.min(maxSlippagePct, priceLimitPct / 4) : maxSlippagePct
 }
 
+/** What a trade gives back after its cost: Alpha when staking, TAO when unstaking. */
+export function amountReceived(liquidityTao: number, alphaPrice: number, amountTao: number, side: 'stake' | 'unstake') {
+  const left = amountTao - quoteTrade(liquidityTao, amountTao).costTao
+  return side === 'unstake' ? left : alphaPrice > 0 ? left / alphaPrice : 0
+}
+
 /** How many slices go out before the pool price passes the limit, if nobody else trades. */
 export function slicesWithinLimit(
   { slices, sliceTao }: TradeQuote,

@@ -67,11 +67,12 @@ export function JobRow({ job, open, onToggle, onStatusChange }: Props) {
           <SliceMarks job={job} />
           <p className="mt-2.5 text-[13px] tabular-nums text-muted">
             {job.type === 'Validator' ? (
-              job.log.length === 0 ? 'Not moved yet' : job.status === 'dry-run' ? 'Simulated' : 'Moved'
+              job.inFlight ? 'Being sent now' : job.log.length === 0 ? 'Not moved yet' : job.status === 'dry-run' ? 'Simulated' : 'Moved'
             ) : (
               <>
                 {job.log.length} of {job.totalSlices} {job.totalSlices === 1 ? 'slice' : 'slices'}{' '}
                 {job.status === 'dry-run' ? 'simulated' : 'filled'}
+                {Boolean(job.inFlight) && ', 1 being sent'}
               </>
             )}
             {pct !== null && <span className="lg:hidden">, {cost} {measure}</span>}
@@ -86,14 +87,16 @@ export function JobRow({ job, open, onToggle, onStatusChange }: Props) {
         <div className={cn('relative z-10 flex justify-end gap-1', !active && 'max-lg:hidden')}>
           {active && (
             <>
-              <Button
-                size="sm"
-                className="max-lg:flex-1"
-                aria-label={`${job.status === 'running' ? 'Pause' : 'Resume'} ${job.label}`}
-                onClick={() => onStatusChange(job.status === 'running' ? 'paused' : 'running')}
-              >
-                {job.status === 'running' ? 'Pause' : 'Resume'}
-              </Button>
+              {!(job.status === 'paused' && job.shortOfStake) && (
+                <Button
+                  size="sm"
+                  className="max-lg:flex-1"
+                  aria-label={`${job.status === 'running' ? 'Pause' : 'Resume'} ${job.label}`}
+                  onClick={() => onStatusChange(job.status === 'running' ? 'paused' : 'running')}
+                >
+                  {job.status === 'running' ? 'Pause' : 'Resume'}
+                </Button>
+              )}
               <Button
                 id={`${job.id}-abort`}
                 size="sm"

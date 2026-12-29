@@ -35,6 +35,8 @@ MAX_EXPIRE_BLOCKS = 7 * 7200
 # Every slice is stored and shown, so an unbounded order could exhaust memory. Keep in step with src/lib/trade.ts.
 MAX_SLICES = 2000
 TAO_SUPPLY = 21_000_000
+# Stake worth less than this is too small for the chain to accept on its own.
+DUST_TAO = 0.002
 # Per visitor on the hosted demo, which anyone can call.
 DEMO_MAX_ACTIVE = 20
 DEMO_KEPT_JOBS = 50

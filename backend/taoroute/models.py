@@ -138,7 +138,7 @@ class TwapRequest(BaseModel):
     amountTao: float = Field(..., gt=0, le=TAO_SUPPLY)
     maxSlippagePct: float = Field(0.5, gt=0, le=20)
     slices: Optional[int] = Field(None, ge=1, le=200)
-    intervalBlocks: int = Field(10, ge=1, le=500)
+    intervalBlocks: int = Field(5, ge=1, le=500)
     autoPause: bool = True
     dryRun: bool = True
     # The wallet this is meant for, "sandbox" or "local:<name>". Refused if another one has been selected since.
@@ -236,8 +236,9 @@ class Job(BaseModel):
     id: str  # Internal and unique across wallets. Show label instead.
     number: int = 0  # Set when saved
     walletKey: str = Field("", exclude=True)
-    # The slice being sent right now. Still set after a restart if Lexeme stopped mid-send.
-    inFlight: int = Field(0, exclude=True)
+    # The slice being sent right now, or 0. Once it is with the network an abort cannot call it back.
+    # Still set after a restart if Lexeme stopped mid-send.
+    inFlight: int = 0
     type: JobType
     action: str
     netuids: list[int]
@@ -251,6 +252,8 @@ class Job(BaseModel):
     dryRun: bool = True
     # On a dry run, why the wallet could not carry it out.
     pauseReason: Optional[str] = None
+    # Paused, and too little stake is left for the next slice, so resuming would only pause it again. Never saved.
+    shortOfStake: bool = False
     createdAt: str
     # Who the stake goes to. Empty on an unstake, and on a rebalance, which can involve several.
     validatorHotkey: str = ""

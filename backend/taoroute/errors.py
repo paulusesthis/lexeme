@@ -31,6 +31,12 @@ class WalletSwitched(LexemeError):
     status_code = 409
 
 
+class OrderStopped(LexemeError):
+    """The order was paused or aborted while a slice was being prepared. Nothing was sent."""
+
+    status_code = 409
+
+
 class SlippageExceeded(LexemeError):
     """The chain rejected a slice because the price moved past its limit. Safe to retry."""
 

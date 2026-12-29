@@ -6,12 +6,13 @@ import math
 from typing import Optional, Sequence
 
 from .amm import passes_limit, plan_rebalance, price_after, price_impact_pct, price_limit, quote_trade, walk_pool
-from .config import DEMO_KEPT_JOBS, DEMO_MAX_ACTIVE, MAX_SLICES, SLICE_FEE_TAO, NetworkId, mainnet_enabled, public_demo
+from .config import DEMO_KEPT_JOBS, DEMO_MAX_ACTIVE, DUST_TAO, MAX_SLICES, SLICE_FEE_TAO, NetworkId, mainnet_enabled, public_demo
 from .errors import (
     ChainUnavailable,
     InvalidOrder,
     LexemeError,
     MainnetLocked,
+    OrderStopped,
     SlippageExceeded,
     WalletSwitched,
 )
@@ -33,6 +34,7 @@ from .models import (
 )
 from .storage import Storage, utc_now
 from .subtensor_client import (
+    LEFT_TO_SELL,
     MAINNET_LOCKED_MESSAGE,
     RAO,
     StakePosition,
@@ -48,8 +50,7 @@ SLICE_QUOTE_MAX_AGE = 3.0
 MAX_SLIPPAGE_ATTEMPTS = 3
 SLIPPAGE_RETRY_BLOCKS = 5
 STOP_TIMEOUT = 60.0
-# Stake worth less than this is too small for the chain to accept on its own.
-DUST_TAO = 0.002
+PAUSED_BY_USER = "Paused by operator."
 
 
 def require_live_allowed(network: NetworkId) -> None:
@@ -175,6 +176,33 @@ class ExecutionEngine:
         if current and current.status == "running":
             self.storage.update_job_status(job.id, status, pause_reason=reason)
 
+    async def recheck_paused(self, jobs: list[Job]) -> list[Job]:
+        """Mark the paused jobs whose next slice has too little stake to sell right now, and say so."""
+        for job in jobs:
+            if job.status != "paused" or job.dryRun or job.inFlight:
+                continue
+            number, reason = len(job.log) + 1, job.pauseReason or ""
+            schedule = (self.storage.get_job_plan_meta(job.id) or {}).get("slices", [])
+            spec = schedule[number - 1] if number <= len(schedule) else {}
+            if spec.get("direction") not in ("unstake", "move"):
+                continue
+            moving = spec["direction"] == "move"
+            netuid = int(spec["fromNetuid"] if moving else spec["netuid"])
+            sale = (str(spec["hotkey"]), int(spec["alphaRao"])) if spec.get("hotkey") else None
+            try:
+                shortage = await self.client.missing_stake(job.network, netuid, float(spec["amountTao"]), sale, moving)
+            except LexemeError:
+                continue  # Not known right now, so leave it as it was
+            known = LEFT_TO_SELL in reason
+            if shortage:
+                job.shortOfStake = True
+                # Any other reason stays, as it may say that the last slice could have gone through.
+                ours = known or reason in ("", PAUSED_BY_USER)
+                job.pauseReason = f"Paused on slice {number}: {shortage}" if ours else f"{reason} {shortage}"
+            elif known:
+                job.pauseReason = f"Paused on slice {number}. There is enough stake on SN{netuid} for it again, so you can resume."
+        return jobs
+
     async def _run_next_slice(self, job: Job, wallet_key: str) -> None:
         if job.inFlight:
             self._pause(
@@ -262,6 +290,15 @@ class ExecutionEngine:
         # With auto-pause off the user accepted the quoted impact, so the on-chain limit
         # only guards against the price moving further than that.
         limit_pct = job.maxSlippagePct if job.autoPause else min(95.0, est_slippage + job.maxSlippagePct)
+        def still_wanted() -> None:
+            current = self.storage.get_job(job.id)
+            if not current or current.status != "running":
+                raise OrderStopped("The order was stopped before this slice was sent.")
+
+        try:
+            still_wanted()  # Reading prices takes a moment, and the user may have stopped the order meanwhile
+        except OrderStopped:
+            return
         # The sandbox settles instantly, so only a real transaction can be left half-sent.
         if is_local(wallet_key) and not job.dryRun:
             self.storage.set_in_flight(job.id, number)
@@ -281,10 +318,13 @@ class ExecutionEngine:
                 wallet_key=wallet_key,
                 validator=validator,
                 price_limit=limit,
+                before_send=still_wanted,
             )
         except Exception as exc:
             # We know how this ended, unlike a crash, so the slice is no longer in flight.
             self.storage.set_in_flight(job.id, 0)
+            if isinstance(exc, OrderStopped):
+                return
             if not isinstance(exc, SlippageExceeded):
                 raise
             if attempts + 1 >= MAX_SLIPPAGE_ATTEMPTS:
@@ -354,6 +394,13 @@ class ExecutionEngine:
                 is_instant = w.executionMode == "instant"
                 try:
                     hotkey = await self._still_available(w)
+                    amount = w.amountTao
+                    if direction == "unstake" and is_local(wallet_key):
+                        # The amount was worth less Alpha when the watcher was made. After a fall, a stop-loss on
+                        # the whole position would ask for more than there is and be refused, so sell what is there.
+                        held = (await self._sellable(w.network, wallet_key)).get(w.netuid, [])
+                        worth = sum(p.alpha_rao for p in held) / RAO * pool.alphaPrice
+                        amount = min(amount, worth) if worth > 0 else amount
                     # Looked at last, with nothing to wait for before the order is placed for this same wallet.
                     if self.client.wallet_key != wallet_key:
                         raise WalletSwitched("The selected wallet changed, so the watcher keeps waiting.")
@@ -362,10 +409,10 @@ class ExecutionEngine:
                             network=w.network,
                             direction=direction,
                             netuid=w.netuid,
-                            amountTao=w.amountTao,
+                            amountTao=amount,
                             maxSlippagePct=w.maxSlippagePct,
                             slices=1 if is_instant else None,
-                            intervalBlocks=1 if is_instant else 10,
+                            intervalBlocks=1 if is_instant else 5,
                             autoPause=not is_instant,
                             dryRun=w.dryRun,
                             hotkeySs58=hotkey,
